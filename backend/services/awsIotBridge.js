@@ -142,13 +142,8 @@ class AwsIotBridge {
         deviceId = parts[1];
       }
     }
+    // Keep full AWS IoT Thing device ID (e.g. NWR-JPR-KWP-TX-13) without stripping yard/zone prefix
     deviceId = deviceId || 'UNKNOWN';
-
-    // Normalize device ID by extracting the base device code (e.g. RX-05, TX-14) from complex AWS IoT Thing names (e.g. SHN-NWR-JP-KWP-RX-05)
-    const match = deviceId.match(/(RX-\d+|TX-\d+|DE-\d+|LD-\d+)$/);
-    if (match) {
-      deviceId = match[1];
-    }
 
     // Extract common metrics
     const battery = payloadObj.battery_pct ?? payloadObj.battery_level ?? payloadObj.battery ?? null;

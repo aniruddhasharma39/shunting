@@ -184,12 +184,12 @@ class _IssueReturnScreenState extends State<IssueReturnScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Issue Loco Unit to Pilot', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+              const Text('Issue Loco Device to Pilot', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
               const SizedBox(height: 8),
-              const Text('Select an available LD unit and assign it to a shunter or loco pilot for the shift.', style: TextStyle(color: AppTheme.subtitleColor)),
+              const Text('Select an available Loco Device and assign it to a shunter or loco pilot for the shift.', style: TextStyle(color: AppTheme.subtitleColor)),
               const SizedBox(height: 24),
               
-              _buildDropdownLabel('Select Available Loco Unit (Receiver)'),
+              _buildDropdownLabel('Select Available Loco Device'),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppTheme.borderColor)),
@@ -198,7 +198,7 @@ class _IssueReturnScreenState extends State<IssueReturnScreen> {
                     isExpanded: true,
                     itemHeight: 70.0,
                     value: (selectedDeviceId != null && _availableLDs.any((d) => d['id'].toString() == selectedDeviceId)) ? selectedDeviceId : null,
-                    hint: const Text('Select a Loco Unit (Receiver)'),
+                    hint: const Text('Select a Loco Device'),
                     items: _availableLDs.map((d) {
                       String lastSeen = 'Never';
                       final lastTs = d['last_reading_timestamp'] ?? d['last_heartbeat'];
@@ -209,7 +209,7 @@ class _IssueReturnScreenState extends State<IssueReturnScreen> {
                         } catch (_) {}
                       }
                       final code = d['device_code'] ?? d['device_id'] ?? 'LD';
-                      final type = d['device_type'] ?? 'Loco Unit';
+                      final type = d['device_type'] ?? 'Loco Device';
                       final status = d['health_status'] ?? d['network_status'] ?? 'Online';
                       
                       return DropdownMenuItem<String>(
@@ -248,6 +248,39 @@ class _IssueReturnScreenState extends State<IssueReturnScreen> {
                       setTabState(() => selectedDeviceId = val);
                     },
                   ),
+                ),
+              ),
+
+              // Operational Telemetry & Speed Visibility Info Box
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF86EFAC)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.speed, size: 16, color: Color(0xFF15803D)),
+                        SizedBox(width: 6),
+                        Text(
+                          'Pilot Telemetry & Speed Estimation Logic',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '• Speed (km/h): Dynamically computed by the onboard DSP via real-time delta distance over time intervals (Δd / Δt at 10Hz).\n'
+                      '• Distance (m): Continuous ultrasonic / LiDAR echo duration from Dead End buffer device.\n'
+                      '• Speed Safety Limit: Audio-visual alarm sounds on Loco Pilot screen if speed exceeds 5.0 km/h in slow zone or 15.0 km/h in yard approach.',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF166534), height: 1.35),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
@@ -406,7 +439,7 @@ class _IssueReturnScreenState extends State<IssueReturnScreen> {
               ),
               const SizedBox(height: 16),
               
-              _buildDropdownLabel('Select Available Loco Unit'),
+              _buildDropdownLabel('Select Available Loco Device'),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppTheme.borderColor)),

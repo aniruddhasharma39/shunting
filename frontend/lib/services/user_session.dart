@@ -170,7 +170,7 @@ class UserSession {
   /// Whether this user can manage devices (register/edit/inventory)
   bool get canManageDevices => isSuperAdmin || isZoneAdmin || isDivisionAdmin || isYardAdmin;
 
-  /// Whether this user can issue/return portable devices
+  /// Whether this user can issue/return devices
   bool get canIssueReturn => isSuperAdmin || isZoneAdmin || isDivisionAdmin || isYardAdmin || isShuntingSupervisor || isShunter;
 
   /// Whether this user can manage users (Super Admin, Zone, Division, Yard Admin, Supervisor)

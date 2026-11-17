@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_drawer.dart';
 import '../services/api_service.dart';
+import '../services/user_session.dart';
 
 class YardSetupScreen extends StatefulWidget {
   const YardSetupScreen({super.key});
@@ -11,6 +12,146 @@ class YardSetupScreen extends StatefulWidget {
 }
 
 class _YardSetupScreenState extends State<YardSetupScreen> {
+  // Comprehensive Indian Railways Zone-to-Division Hierarchy
+  static const Map<String, List<String>> _railwayHierarchy = {
+    'North Western Railway (NWR)': [
+      'Jaipur Division',
+      'Ajmer Division',
+      'Bikaner Division',
+      'Jodhpur Division',
+    ],
+    'Northern Railway (NR)': [
+      'Delhi Division',
+      'Ambala Division',
+      'Firozpur Division',
+      'Lucknow NR Division',
+      'Moradabad Division',
+    ],
+    'North Central Railway (NCR)': [
+      'Prayagraj Division',
+      'Jhansi Division',
+      'Agra Division',
+    ],
+    'Western Railway (WR)': [
+      'Mumbai Central Division',
+      'Vadodara Division',
+      'Ratlam Division',
+      'Ahmedabad Division',
+      'Rajkot Division',
+      'Bhavnagar Division',
+    ],
+    'West Central Railway (WCR)': [
+      'Jabalpur Division',
+      'Bhopal Division',
+      'Kota Division',
+    ],
+    'Central Railway (CR)': [
+      'Mumbai CSMT Division',
+      'Bhusawal Division',
+      'Nagpur CR Division',
+      'Pune Division',
+      'Solapur Division',
+    ],
+    'Eastern Railway (ER)': [
+      'Howrah Division',
+      'Sealdah Division',
+      'Asansol Division',
+      'Malda Division',
+    ],
+    'East Central Railway (ECR)': [
+      'Danapur Division',
+      'Dhanbad Division',
+      'Pt. Deen Dayal Upadhyaya Division',
+      'Samastipur Division',
+      'Sonpur Division',
+    ],
+    'East Coast Railway (ECoR)': [
+      'Khurda Road Division',
+      'Sambalpur Division',
+      'Waltair Division',
+    ],
+    'Southern Railway (SR)': [
+      'Chennai Division',
+      'Tiruchchirappalli Division',
+      'Madurai Division',
+      'Palakkad Division',
+      'Salem Division',
+      'Thiruvananthapuram Division',
+    ],
+    'South Central Railway (SCR)': [
+      'Secunderabad Division',
+      'Hyderabad Division',
+      'Vijayawada Division',
+      'Guntakal Division',
+      'Guntur Division',
+      'Nanded Division',
+    ],
+    'South Eastern Railway (SER)': [
+      'Adra Division',
+      'Chakradharpur Division',
+      'Kharagpur Division',
+      'Ranchi Division',
+    ],
+    'South East Central Railway (SECR)': [
+      'Bilaspur Division',
+      'Raipur Division',
+      'Nagpur SECR Division',
+    ],
+    'South Western Railway (SWR)': [
+      'Hubballi Division',
+      'Bengaluru Division',
+      'Mysuru Division',
+    ],
+    'Northeast Frontier Railway (NFR)': [
+      'Katihar Division',
+      'Alipurduar Division',
+      'Rangiya Division',
+      'Lumding Division',
+      'Tinsukia Division',
+    ],
+    'North Eastern Railway (NER)': [
+      'Izzatnagar Division',
+      'Lucknow NER Division',
+      'Varanasi Division',
+    ],
+  };
+
+  // Standard Railway Line Types
+  static const List<String> _railwayLineTypes = [
+    'Pit Line',
+    'Stabling Line',
+    'Sick Line',
+    'Main Line',
+    'Loop Line',
+    'Washing Line',
+    'Level Crossing (LC) Gate Line',
+    'Reception Line',
+    'Departure Line',
+    'Engine Escape Line',
+    'Shunting / Siding Line',
+  ];
+
+  static IconData _getLineTypeIcon(String lineType) {
+    switch (lineType) {
+      case 'Sick Line':
+        return Icons.medical_services_outlined;
+      case 'Stabling Line':
+        return Icons.garage_outlined;
+      case 'Main Line':
+        return Icons.straight;
+      case 'Loop Line':
+        return Icons.turn_right;
+      case 'Pit Line':
+        return Icons.build_circle_outlined;
+      case 'Washing Line':
+        return Icons.local_car_wash_outlined;
+      case 'Level Crossing (LC) Gate Line':
+        return Icons.shield_outlined;
+      default:
+        return Icons.alt_route;
+    }
+  }
+
   bool _isLoading = true;
   List<dynamic> _yards = [];
   List<dynamic> _unassignedDeadEnds = [];
@@ -105,6 +246,8 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
       itemBuilder: (context, index) {
         final yard = _yards[index];
         final List lines = yard['lines'] ?? [];
+        final session = UserSession();
+        final bool yardHasAssignedDevices = lines.any((l) => l['assigned_de'] != null || l['assigned_device_id'] != null);
         
         return Card(
           margin: const EdgeInsets.only(bottom: 16.0),
@@ -118,7 +261,12 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
               yard['yard_name'] ?? 'Unknown Yard',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.primaryColor),
             ),
-            subtitle: Text("${yard['location'] ?? 'Unknown Location'} • ${yard['status']} • ${lines.length} Lines", style: const TextStyle(color: AppTheme.subtitleColor, fontSize: 13)),
+            subtitle: Text(
+              (yard['division'] != null && yard['division'] != 'N/A' && yard['zone'] != null && yard['zone'] != 'N/A')
+                  ? "${yard['division']} • ${yard['zone']} • ${lines.length} Lines"
+                  : "${yard['station'] ?? yard['location'] ?? 'Rail Yard'} • ${yard['status']} • ${lines.length} Lines",
+              style: const TextStyle(color: AppTheme.subtitleColor, fontSize: 13),
+            ),
             leading: const CircleAvatar(
               backgroundColor: Color(0xFFF1F5F9),
               child: Icon(Icons.factory, color: AppTheme.primaryColor),
@@ -138,12 +286,13 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                         Wrap(
                           spacing: 8.0,
                           children: [
-                            TextButton.icon(
-                              onPressed: () => _showDeleteYardDialog(yard),
-                              icon: const Icon(Icons.delete_outline, size: 16),
-                              label: const Text('Delete Yard'),
-                              style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                            ),
+                            if (session.isSuperAdmin && !yardHasAssignedDevices)
+                              TextButton.icon(
+                                onPressed: () => _showDeleteYardDialog(yard),
+                                icon: const Icon(Icons.delete_outline, size: 16),
+                                label: const Text('Delete Yard'),
+                                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                              ),
                             TextButton.icon(
                               onPressed: () => _showLineForm(yard['id'].toString()),
                               icon: const Icon(Icons.add, size: 16),
@@ -174,6 +323,11 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
   Widget _buildLineItem(dynamic line) {
     final bool isActive = line['status'] == 'Active';
     final bool hasDevice = line['assigned_de'] != null;
+    final session = UserSession();
+    final bool hasLcGate = line['has_lc_gate'] == true || (line['lc_gate_number'] != null && line['lc_gate_number'].toString().isNotEmpty);
+    final String lcNum = line['lc_gate_number'] ?? 'LC Gate';
+    final String lcStatus = line['lc_gate_status'] ?? 'CLOSED_INTERLOCKED';
+    final bool isLcInterlocked = lcStatus == 'CLOSED_INTERLOCKED';
     
     return Container(
       margin: const EdgeInsets.only(bottom: 12.0),
@@ -244,6 +398,43 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
               ),
             ],
           ),
+          if (hasLcGate) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isLcInterlocked
+                    ? const Color(0xFF10B981).withValues(alpha: 0.1)
+                    : const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: isLcInterlocked ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isLcInterlocked ? Icons.shield : Icons.warning_amber_rounded,
+                    size: 15,
+                    color: isLcInterlocked ? const Color(0xFF047857) : const Color(0xFFB45309),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'LC Gate: $lcNum • ${isLcInterlocked ? "CLOSED & INTERLOCKED" : lcStatus}${line["lc_gate_distance"] != null ? " (${line["lc_gate_distance"]}m)" : ""}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: isLcInterlocked ? const Color(0xFF047857) : const Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8.0),
             child: Divider(),
@@ -273,14 +464,17 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
-                    onPressed: () => _showDeleteLineDialog(line),
-                    tooltip: 'Delete Line',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  ),
-                  const SizedBox(width: 16),
+                  // Safe Deletion: Only Super Admin can delete, and only if no device is assigned to the line
+                  if (session.isSuperAdmin && !hasDevice) ...[
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
+                      onPressed: () => _showDeleteLineDialog(line),
+                      tooltip: 'Delete Line',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                    const SizedBox(width: 16),
+                  ],
                   if (hasDevice)
                     InkWell(
                       onTap: () => _handleUnassign(line),
@@ -469,110 +663,25 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
 
   void _showYardForm() {
     final nameController = TextEditingController();
-    final locationController = TextEditingController();
+    String? selectedZone;
+    String? selectedDivision;
     bool isSubmitting = false;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          return Material(
-            color: Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            child: Container(
-              height: MediaQuery.of(context).size.height * 0.75,
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-                left: 24, right: 24, top: 24
-              ),
-              child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Create Yard', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-                  ],
-                ),
-                const Divider(),
-                Expanded(
-                  child: ListView(
-                    children: [
-                      const SizedBox(height: 16),
-                      const Text('Yard Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: nameController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. North Yard',
-                          filled: true,
-                          fillColor: AppTheme.backgroundColor,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text('Location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: locationController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. Mumbai',
-                          filled: true,
-                          fillColor: AppTheme.backgroundColor,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                        ),
-                      ),
-                      const SizedBox(height: 32),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: isSubmitting ? null : () async {
-                              if (nameController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yard name is required')));
-                                return;
-                              }
-                            setModalState(() => isSubmitting = true);
-                            final result = await ApiService.createYard(nameController.text.trim(), locationController.text.trim());
-                            if (mounted) {
-                               if (result['success']) {
-                                  Navigator.pop(context);
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yard Created!')));
-                                  _fetchData();
-                               } else {
-                                  setModalState(() => isSubmitting = false);
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'])));
-                               }
-                            }
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.blueAccent,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: isSubmitting 
-                           ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                           : const Text('SAVE YARD', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        }
-      ),
-    );
-  }
 
-  void _showLineForm(String yardId) {
-    final nameController = TextEditingController();
-    final codeController = TextEditingController();
-
-    bool isSubmitting = false;
+    // Filter available zones based on session role if restricted
+    final session = UserSession();
+    List<String> availableZones = _railwayHierarchy.keys.toList();
+    if (session.isZoneAdmin && session.assignedZones.isNotEmpty) {
+      availableZones = _railwayHierarchy.keys
+          .where((z) => session.assignedZones.contains(z))
+          .toList();
+      if (availableZones.isEmpty) availableZones = session.assignedZones;
+    } else if (session.isDivisionAdmin && session.assignedDivisions.isNotEmpty) {
+      availableZones = _railwayHierarchy.entries
+          .where((e) => e.value.any((div) => session.assignedDivisions.contains(div)))
+          .map((e) => e.key)
+          .toList();
+      if (availableZones.isEmpty) availableZones = _railwayHierarchy.keys.toList();
+    }
 
     showModalBottomSheet(
       context: context,
@@ -580,11 +689,15 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (modalCtx, setModalState) {
+          final availableDivisions = selectedZone != null 
+              ? (_railwayHierarchy[selectedZone] ?? <String>[]) 
+              : <String>[];
+
           return Material(
             color: Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             child: Container(
-              height: MediaQuery.of(context).size.height * 0.75,
+              height: MediaQuery.of(context).size.height * 0.82,
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(context).viewInsets.bottom,
                 left: 24, right: 24, top: 24
@@ -595,7 +708,13 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Add Line', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Create Yard', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                          Text('Strict Zone & Division Mapping', style: TextStyle(fontSize: 12, color: AppTheme.subtitleColor)),
+                        ],
+                      ),
                       IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
                     ],
                   ),
@@ -604,49 +723,128 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                     child: ListView(
                       children: [
                         const SizedBox(height: 16),
-                        const Text('Line Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                        // 1. Zone Selection
+                        const Row(
+                          children: [
+                            Icon(Icons.public, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('1. Railway Zone *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.backgroundColor,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              value: selectedZone,
+                              hint: const Text('Select Railway Zone'),
+                              items: availableZones.map((z) => DropdownMenuItem(
+                                value: z,
+                                child: Text(z, overflow: TextOverflow.ellipsis),
+                              )).toList(),
+                              onChanged: (val) {
+                                setModalState(() {
+                                  selectedZone = val;
+                                  selectedDivision = null; // Reset division when zone changes
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+                        // 2. Division Selection (Strictly dependant on selected Zone)
+                        const Row(
+                          children: [
+                            Icon(Icons.account_tree_outlined, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('2. Railway Division *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: selectedZone == null ? Colors.grey.shade100 : AppTheme.backgroundColor,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              value: selectedDivision,
+                              hint: Text(selectedZone == null ? 'Select Zone First' : 'Select Division'),
+                              items: availableDivisions.map((d) => DropdownMenuItem(
+                                value: d,
+                                child: Text(d, overflow: TextOverflow.ellipsis),
+                              )).toList(),
+                              onChanged: selectedZone == null ? null : (val) {
+                                setModalState(() {
+                                  selectedDivision = val;
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+                        // 3. Yard Name
+                        const Row(
+                          children: [
+                            Icon(Icons.factory_outlined, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('3. Yard Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                         TextField(
                           controller: nameController,
                           decoration: InputDecoration(
-                            hintText: 'e.g. Pit Line 5',
+                            hintText: 'e.g. North Yard, Marshalling Yard, Coaching Yard',
                             filled: true,
                             fillColor: AppTheme.backgroundColor,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.borderColor)),
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        const Text('Line Code (Geo or identifier)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: codeController,
-                          decoration: InputDecoration(
-                            hintText: 'e.g. LN-05',
-                            filled: true,
-                            fillColor: AppTheme.backgroundColor,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                          ),
-                        ),
-                        const SizedBox(height: 32),
+
+                        const SizedBox(height: 28),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
                             onPressed: isSubmitting ? null : () async {
-                              if (nameController.text.trim().isEmpty || codeController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Line name and code are required')));
+                              if (selectedZone == null) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a Railway Zone')));
+                                return;
+                              }
+                              if (selectedDivision == null) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a Railway Division')));
+                                return;
+                              }
+                              if (nameController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yard name is required')));
                                 return;
                               }
                               setModalState(() => isSubmitting = true);
-                              final result = await ApiService.addYardLine(yardId, nameController.text.trim(), codeController.text.trim());
+                              final result = await ApiService.createYard(
+                                yardName: nameController.text.trim(),
+                                zone: selectedZone!,
+                                division: selectedDivision!,
+                              );
                               if (mounted) {
-                                 if (result['success']) {
-                                    Navigator.pop(context);
-                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Line Created!')));
-                                    _fetchData();
-                                 } else {
-                                    setModalState(() => isSubmitting = false);
-                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'])));
-                                 }
+                                if (result['success']) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yard Created Successfully!')));
+                                  _fetchData();
+                                } else {
+                                  setModalState(() => isSubmitting = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'])));
+                                }
                               }
                             },
                             style: ElevatedButton.styleFrom(
@@ -655,8 +853,298 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                             child: isSubmitting 
-                             ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                             : const Text('SAVE LINE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                              ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              : const Text('SAVE YARD', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+      ),
+    );
+  }
+
+  void _showLineForm(String yardId) {
+    final nameController = TextEditingController();
+    final lcGateNumberController = TextEditingController();
+    final lcGateDistanceController = TextEditingController();
+    String selectedLineType = 'Pit Line';
+    bool hasLcGate = false;
+    String lcGateStatus = 'CLOSED_INTERLOCKED';
+    bool isSubmitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) {
+          return Material(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            child: Container(
+              height: MediaQuery.of(context).size.height * 0.82,
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+                left: 24, right: 24, top: 24
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Add Line', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                          Text('Configure Track Operational Role & LC Gate', style: TextStyle(fontSize: 12, color: AppTheme.subtitleColor)),
+                        ],
+                      ),
+                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                    ],
+                  ),
+                  const Divider(),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        const SizedBox(height: 16),
+                        // 1. Line Type Dropdown
+                        const Row(
+                          children: [
+                            Icon(Icons.category_outlined, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('Line Type *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.backgroundColor,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppTheme.borderColor),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              value: selectedLineType,
+                              items: _railwayLineTypes.map((type) => DropdownMenuItem(
+                                value: type,
+                                child: Row(
+                                  children: [
+                                    Icon(_getLineTypeIcon(type), size: 16, color: AppTheme.primaryColor),
+                                    const SizedBox(width: 10),
+                                    Text(type, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              )).toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setModalState(() {
+                                    selectedLineType = val;
+                                    if (val == 'Level Crossing (LC) Gate Line') {
+                                      hasLcGate = true;
+                                    }
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+                        // 2. Line Name
+                        const Row(
+                          children: [
+                            Icon(Icons.route_outlined, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('Line Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: nameController,
+                          decoration: InputDecoration(
+                            hintText: 'e.g. Pit Line 1, Stabling Line A, Main Line Up',
+                            filled: true,
+                            fillColor: AppTheme.backgroundColor,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.borderColor)),
+                          ),
+                        ),
+
+                        const SizedBox(height: 20),
+                        // 3. Level Crossing (LC) Gate Configuration
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: hasLcGate 
+                                ? const Color(0xFF10B981).withValues(alpha: 0.05) 
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: hasLcGate ? const Color(0xFF10B981) : AppTheme.borderColor,
+                              width: hasLcGate ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.shield,
+                                        size: 18,
+                                        color: hasLcGate ? const Color(0xFF047857) : AppTheme.subtitleColor,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Level Crossing (LC) Gate',
+                                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textColor),
+                                          ),
+                                          Text(
+                                            'Interlock safety & proximity protection',
+                                            style: TextStyle(fontSize: 10.5, color: AppTheme.subtitleColor),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                  Switch(
+                                    value: hasLcGate,
+                                    activeColor: const Color(0xFF10B981),
+                                    onChanged: (val) {
+                                      setModalState(() {
+                                        hasLcGate = val;
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                              if (hasLcGate) ...[
+                                const Divider(height: 20),
+                                const Text('LC Gate Number / ID *', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: lcGateNumberController,
+                                  decoration: InputDecoration(
+                                    hintText: 'e.g. LC-14 (Special Class), Gate 22',
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppTheme.borderColor)),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text('Interlocking & Gate Status *', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppTheme.borderColor),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      isExpanded: true,
+                                      value: lcGateStatus,
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'CLOSED_INTERLOCKED',
+                                          child: Text('Closed & Interlocked (Safe for Shunting)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF047857))),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'OPEN_CAUTION',
+                                          child: Text('Open (Shunting Caution Required)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFB45309))),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'NON_INTERLOCKED',
+                                          child: Text('Non-Interlocked (Manual Manning Required)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+                                        ),
+                                      ],
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setModalState(() => lcGateStatus = val);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text('Chainage / Distance to Gate (meters)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: lcGateDistanceController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: InputDecoration(
+                                    hintText: 'e.g. 150 (distance from dead-end in meters)',
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppTheme.borderColor)),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 28),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: isSubmitting ? null : () async {
+                              if (nameController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Line name is required')));
+                                return;
+                              }
+                              if (hasLcGate && lcGateNumberController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('LC Gate Number is required when LC Gate is enabled')));
+                                return;
+                              }
+                              setModalState(() => isSubmitting = true);
+                              final result = await ApiService.addYardLine(
+                                yardId: yardId,
+                                lineName: nameController.text.trim(),
+                                lineType: selectedLineType,
+                                hasLcGate: hasLcGate,
+                                lcGateNumber: hasLcGate ? lcGateNumberController.text.trim() : null,
+                                lcGateStatus: hasLcGate ? lcGateStatus : 'CLOSED_INTERLOCKED',
+                                lcGateDistance: hasLcGate && lcGateDistanceController.text.trim().isNotEmpty
+                                    ? double.tryParse(lcGateDistanceController.text.trim())
+                                    : null,
+                              );
+                              if (mounted) {
+                                if (result['success']) {
+                                  Navigator.pop(context);
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Line Created Successfully!')));
+                                  _fetchData();
+                                } else {
+                                  setModalState(() => isSubmitting = false);
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'])));
+                                }
+                              }
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blueAccent,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: isSubmitting 
+                              ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              : const Text('SAVE LINE', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                           ),
                         ),
                       ],
@@ -699,13 +1187,13 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Assign DE to ${line['line_name']}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
+                      Text("Assign Dead End Device to ${line['line_name']}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primaryColor)),
                       IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
                     ],
                   ),
                   const Divider(),
                   const SizedBox(height: 16),
-                  const Text('Select Transmitter / Dead-End Device', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                  const Text('Select Dead End Device', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -718,7 +1206,7 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                         isExpanded: true,
                         itemHeight: 70.0,
                         value: selectedDeviceId,
-                        hint: const Text('Select a transmitter'),
+                        hint: const Text('Select a Dead End Device'),
                         items: [
                           const DropdownMenuItem<String>(
                             value: 'unassign',
@@ -734,7 +1222,7 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                               } catch (_) {}
                             }
                             final code = d['device_code'] ?? d['device_id'] ?? 'DE';
-                            final type = d['device_type'] ?? 'Dead-End';
+                            final type = d['device_type'] ?? 'Dead End Device';
                             final status = d['health_status'] ?? d['network_status'] ?? 'Online';
 
                             return DropdownMenuItem<String>(

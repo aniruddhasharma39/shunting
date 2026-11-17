@@ -64,10 +64,10 @@ const getRegistryDevices = async (req, res) => {
         COALESCE(dr.is_disabled, FALSE) AS is_disabled,
         COALESCE(dr.device_type, 
           CASE 
-            WHEN dr.product_type ILIKE '%RECEIVER%' OR dr.device_id ILIKE '%RECEIVER%' OR dr.device_id ILIKE 'RX%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Unit'
-            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE 'TX%' OR dr.device_id ILIKE 'DE%' THEN 'Dead-End'
-            WHEN dr.product_type ILIKE '%REPEATER%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%' THEN 'Portable'
-            WHEN dr.product_type ILIKE '%COUPLING%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling'
+            WHEN dr.product_type ILIKE '%RECEIVER%' OR dr.device_id ILIKE '%RECEIVER%' OR dr.device_id ILIKE 'RX%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Device'
+            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE 'TX%' OR dr.device_id ILIKE 'DE%' THEN 'Dead End Device'
+            WHEN dr.product_type ILIKE '%REPEATER%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%' THEN 'Pointsman Device'
+            WHEN dr.product_type ILIKE '%COUPLING%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling Device'
             ELSE dr.product_type
           END
         ) AS device_type,
@@ -81,7 +81,9 @@ const getRegistryDevices = async (req, res) => {
         yl.line_name,
         yl.line_number,
         y.yard_name,
-        y.yard_code
+        y.yard_code,
+        y.division,
+        y.zone
       FROM device_registry dr
       LEFT JOIN (
         SELECT device_id, MAX(recorded_at) AS latest_telemetry_time
@@ -100,7 +102,42 @@ const getRegistryDevices = async (req, res) => {
 
     const params = [];
 
-    // Removed strict role-based access control (RBAC) per user request to show all devices
+    // Role-based geographic access control (RBAC):
+    // Users only see devices belonging to their assigned Zone, Division, or Yard.
+    const user = req.user;
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        params.push(user.assignedZones);
+        const pZone = params.length;
+        const prefixes = user.assignedZones.map(z => {
+          const m = z.match(/\(([^)]+)\)/);
+          return m ? `${m[1]}-%` : `${z.substring(0, 3)}-%`;
+        });
+        params.push(prefixes);
+        const pPre = params.length;
+        query += ` AND (y.zone = ANY($${pZone}) OR dr.device_id LIKE ANY($${pPre}))`;
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        params.push(user.assignedDivisions);
+        const pDiv = params.length;
+        const divPrefixes = user.assignedDivisions.map(d => {
+          if (d.toLowerCase().includes('jaipur')) return '%-JPR-%';
+          if (d.toLowerCase().includes('pune')) return '%-PA-%';
+          if (d.toLowerCase().includes('mumbai central')) return '%-BCT-%';
+          return `%-${d.substring(0, 3).toUpperCase()}-%`;
+        });
+        params.push(divPrefixes);
+        const pPre = params.length;
+        query += ` AND (y.division = ANY($${pDiv}) OR dr.device_id LIKE ANY($${pPre}))`;
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        const yardIds = user.assignedYardIds || [];
+        if (yardIds.length > 0) {
+          params.push(yardIds);
+          query += ` AND COALESCE(dr.yard_id, yl.yard_id) = ANY($${params.length})`;
+        } else {
+          query += ` AND 1=0`;
+        }
+      }
+    }
 
     if (search && search.trim() !== '') {
       params.push(`%${search.trim()}%`);
@@ -118,13 +155,15 @@ const getRegistryDevices = async (req, res) => {
 
     if (product_type && product_type !== 'ALL') {
       const pTypeUpper = product_type.toUpperCase();
-      // Allow matching either exact product_type or mapped type (e.g. Loco Unit / RECEIVER)
-      if (pTypeUpper === 'RECEIVER' || product_type === 'Loco Unit') {
+      // Allow matching either exact product_type or operational mapped type
+      if (pTypeUpper.includes('RECEIVER') || pTypeUpper.includes('LOCO')) {
         query += ` AND (dr.product_type ILIKE '%RECEIVER%' OR dr.product_type ILIKE '%Loco%' OR dr.device_id ILIKE 'RX%' OR dr.device_id ILIKE 'LD%')`;
-      } else if (pTypeUpper === 'TRANSMITTER' || product_type === 'Dead-End') {
+      } else if (pTypeUpper.includes('TRANSMITTER') || pTypeUpper.includes('DEAD')) {
         query += ` AND (dr.product_type ILIKE '%TRANSMITTER%' OR dr.product_type ILIKE '%Dead%' OR dr.device_id ILIKE 'TX%' OR dr.device_id ILIKE 'DE%')`;
-      } else if (pTypeUpper === 'REPEATER' || product_type === 'Portable') {
-        query += ` AND (dr.product_type ILIKE '%REPEATER%' OR dr.product_type ILIKE '%Portable%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%')`;
+      } else if (pTypeUpper.includes('REPEATER') || pTypeUpper.includes('PORTABLE') || pTypeUpper.includes('POINTSMAN')) {
+        query += ` AND (dr.product_type ILIKE '%REPEATER%' OR dr.product_type ILIKE '%Portable%' OR dr.product_type ILIKE '%Pointsman%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%')`;
+      } else if (pTypeUpper.includes('COUPLING')) {
+        query += ` AND (dr.product_type ILIKE '%COUPLING%' OR dr.device_id ILIKE 'CD%')`;
       } else {
         params.push(product_type);
         const pIdx = params.length;
@@ -192,10 +231,10 @@ const getRegistryDeviceById = async (req, res) => {
         dr.*,
         COALESCE(dr.device_type, 
           CASE 
-            WHEN dr.product_type ILIKE '%RECEIVER%' OR dr.device_id ILIKE 'RX%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Unit'
-            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE 'TX%' OR dr.device_id ILIKE 'DE%' THEN 'Dead-End'
-            WHEN dr.product_type ILIKE '%REPEATER%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%' THEN 'Portable'
-            WHEN dr.product_type ILIKE '%COUPLING%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling'
+            WHEN dr.product_type ILIKE '%RECEIVER%' OR dr.device_id ILIKE 'RX%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Device'
+            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR dr.device_id ILIKE 'TX%' OR dr.device_id ILIKE 'DE%' THEN 'Dead End Device'
+            WHEN dr.product_type ILIKE '%REPEATER%' OR dr.device_id ILIKE 'RP%' OR dr.device_id ILIKE 'PD%' THEN 'Pointsman Device'
+            WHEN dr.product_type ILIKE '%COUPLING%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling Device'
             ELSE dr.product_type
           END
         ) AS device_type,
@@ -650,6 +689,22 @@ const deleteRegistryDevice = async (req, res) => {
 
     const matchedDevId = findRes.rows[0]?.device_id || deviceId;
     const matchedUuid = findRes.rows[0]?.id;
+
+    // Safety check: Prevent deletion if device is currently assigned to a yard or line
+    const checkAssigned = await db.query(
+      `SELECT assigned_line_id, yard_id FROM device_registry WHERE device_id = $1 OR id::text = $1
+       UNION
+       SELECT assigned_line_id, yard_id FROM devices WHERE device_code = $1 OR id::text = $1`,
+      [deviceId]
+    );
+    for (const r of checkAssigned.rows) {
+      if (r.assigned_line_id != null || r.yard_id != null) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot delete device '${matchedDevId}': It is currently assigned to a yard line. Please unassign it first via the Yard Setup or Admin Console to prevent orphaned hardware.`
+        });
+      }
+    }
 
     // 1. Delete from device_telemetry (primary AWS IoT telemetry table)
     try {

@@ -29,13 +29,14 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
   String _selectedType = 'ALL';
   String _selectedStatus = 'ALL';
   String? _expandedDeviceId;
+  final Set<String> _collapsedGroups = {};
 
   final List<String> _typeFilters = [
     'ALL',
-    'Loco Unit',
-    'Dead-End',
-    'Portable',
-    'Coupling'
+    'Loco Device',
+    'Dead End Device',
+    'Pointsman Device',
+    'Coupling Device'
   ];
 
   final List<String> _healthStatuses = ['ALL', 'ONLINE', 'OFFLINE'];
@@ -174,7 +175,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'This will permanently remove the device, all its historical MQTT telemetry, and line assignments from the database.',
+              'This will permanently remove the device, all its historical telemetry, and line assignments from the database.',
               style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
             ),
           ],
@@ -416,7 +417,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     return Row(
       children: [
         _buildStatCard(
-          title: 'Total Things',
+          title: 'Total Devices',
           value: total.toString(),
           icon: Icons.devices_other,
           color: const Color(0xFF3B82F6),
@@ -556,7 +557,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
       children: [
         // Product Type Filter Dropdown
         Expanded(
-          flex: 4,
+          flex: 1,
           child: Container(
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -621,7 +622,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
         const SizedBox(width: 8),
         // Health Status Filter Dropdown
         Expanded(
-          flex: 4,
+          flex: 1,
           child: Container(
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -695,39 +696,6 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
             ),
           ),
         ),
-        if (session.canManageDevices) ...[
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: SizedBox(
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => _showAddDeviceModal(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0284C7),
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add, size: 16),
-                    SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        'Register', 
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -753,6 +721,25 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     );
   }
 
+  String _getYardGroupKey(dynamic device) {
+    final deviceId = (device['device_id'] ?? device['device_code'] ?? '').toString().trim();
+    final parts = deviceId.split('-');
+    if (parts.length >= 4) {
+      // Standard AWS Thing name: [ZONE]-[DIV]-[YARD]-[ROLE]-[NUM]
+      // e.g. NWR-JPR-KWP-TX-13 -> NWR-JPR-KWP
+      return parts.sublist(0, 3).join('-');
+    }
+    final yardCode = device['yard_code']?.toString();
+    if (yardCode != null && yardCode.trim().isNotEmpty) {
+      return yardCode.trim().toUpperCase();
+    }
+    final yardName = device['yard_name']?.toString();
+    if (yardName != null && yardName.trim().isNotEmpty) {
+      return yardName.trim();
+    }
+    return 'OTHER-DEVICES';
+  }
+
   Widget _buildDeviceCardsList(UserSession session) {
     if (_allDevices.isEmpty) {
       return Container(
@@ -762,46 +749,314 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: const Color(0xFF334155)),
         ),
-        child: Column(
+        child: const Column(
           children: [
-            const Icon(Icons.devices_outlined, size: 48, color: Colors.white24),
-            const SizedBox(height: 12),
-            const Text(
+            Icon(Icons.devices_outlined, size: 48, color: Colors.white24),
+            SizedBox(height: 12),
+            Text(
               'No Devices Found in Registry',
               style: TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'Real devices will automatically appear when connected to AWS IoT MQTT or registered manually.',
+            SizedBox(height: 6),
+            Text(
+              'Hardware devices will automatically appear here once provisioned and booted via AWS IoT.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white38, fontSize: 12),
             ),
-            if (session.canManageDevices) ...[
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () => _showAddDeviceModal(context),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Register Device Now'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0284C7),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ],
           ],
         ),
       );
     }
 
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _allDevices.length,
-      itemBuilder: (context, index) {
-        final device = _allDevices[index];
-        return _buildDeviceCard(device, session);
-      },
+    // Group devices by Yard Prefix (e.g. NWR-JPR-KWP, CR-PA-GPR)
+    final Map<String, List<dynamic>> groupedDevices = {};
+    for (final device in _allDevices) {
+      final groupKey = _getYardGroupKey(device);
+      groupedDevices.putIfAbsent(groupKey, () => []).add(device);
+    }
+
+    final sortedKeys = groupedDevices.keys.toList()..sort();
+
+    return Column(
+      children: sortedKeys.map((groupKey) {
+        final devicesInGroup = groupedDevices[groupKey]!;
+        final isCollapsed = _collapsedGroups.contains(groupKey);
+        return _buildYardGroupCard(groupKey, devicesInGroup, isCollapsed, session);
+      }).toList(),
+    );
+  }
+
+  Widget _buildYardGroupCard(
+    String groupKey,
+    List<dynamic> devices,
+    bool isCollapsed,
+    UserSession session,
+  ) {
+    int onlineCount = 0;
+    int offlineCount = 0;
+    for (final d in devices) {
+      final status = (d['health_status'] ?? d['computed_status'] ?? 'OFFLINE').toString().toUpperCase();
+      if (status == 'ONLINE') {
+        onlineCount++;
+      } else {
+        offlineCount++;
+      }
+    }
+
+    String yardTitle = '';
+    String zoneDivision = '';
+    for (final d in devices) {
+      final yName = d['yard_name']?.toString();
+      final div = d['division']?.toString();
+      final z = d['zone']?.toString();
+      if (yName != null && yName.isNotEmpty) yardTitle = yName;
+      if (div != null && div.isNotEmpty) {
+        zoneDivision = div;
+        if (z != null && z.isNotEmpty) {
+          zoneDivision += ' ($z)';
+        }
+      }
+      if (yardTitle.isNotEmpty) break;
+    }
+
+    // Fallbacks if not directly in the device record
+    if (yardTitle.isEmpty) {
+      if (groupKey.contains('KWP')) {
+        yardTitle = 'Khatipura Station Yard';
+        zoneDivision = 'Jaipur Division (North Western Railway)';
+      } else if (groupKey.contains('GPR')) {
+        yardTitle = 'Ghorpadi Yard';
+        zoneDivision = 'Pune Division (Central Railway)';
+      } else if (groupKey.contains('BCT')) {
+        yardTitle = 'Mumbai Central Coaching Yard';
+        zoneDivision = 'Mumbai Central Division (Western Railway)';
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0284C7).withValues(alpha: 0.12),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Expandable / Collapsible Header
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  if (_collapsedGroups.contains(groupKey)) {
+                    _collapsedGroups.remove(groupKey);
+                  } else {
+                    _collapsedGroups.add(groupKey);
+                  }
+                });
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: isCollapsed
+                      ? BorderRadius.circular(16)
+                      : const BorderRadius.vertical(top: Radius.circular(16)),
+                  border: isCollapsed
+                      ? null
+                      : Border(
+                          bottom: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            width: 1,
+                          ),
+                        ),
+                ),
+                child: Row(
+                  children: [
+                    // Yard / AWS IoT Hub Icon
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF0284C7), Color(0xFF0369A1)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF0284C7).withValues(alpha: 0.3),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.hub_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    // Group Title & Subtitle
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                groupKey.toUpperCase(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'YARD GROUP',
+                                  style: TextStyle(
+                                    color: Color(0xFF38BDF8),
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (yardTitle.isNotEmpty || zoneDivision.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              [
+                                if (yardTitle.isNotEmpty) yardTitle,
+                                if (zoneDivision.isNotEmpty) zoneDivision,
+                              ].join(' • '),
+                              style: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Status Counts Pill & Chevron
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        // Total count
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF334155),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${devices.length} Devices',
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        // Online count
+                        if (onlineCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF10B981),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '$onlineCount Online',
+                                  style: const TextStyle(
+                                    color: Color(0xFF34D399),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        // Expand/Collapse Chevron
+                        Icon(
+                          isCollapsed ? Icons.keyboard_arrow_right : Icons.keyboard_arrow_down,
+                          color: const Color(0xFF38BDF8),
+                          size: 26,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Body: Device Cards list (Visible when expanded)
+          if (!isCollapsed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+              child: ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: devices.length,
+                itemBuilder: (context, idx) {
+                  return _buildDeviceCard(devices[idx], session);
+                },
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -818,6 +1073,9 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     final fwVer = device['firmware_version'] ?? '1.0.0';
     final lineName = device['line_name'];
     final yardName = device['yard_name'];
+    final bool isAssigned = (lineName != null && lineName.toString().isNotEmpty) || 
+                            (yardName != null && yardName.toString().isNotEmpty) || 
+                            device['assigned_line_id'] != null;
 
     // Sensors list
     List<dynamic> sensors = [];
@@ -1309,7 +1567,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                       },
                       icon: const Icon(Icons.radar, size: 14, color: Color(0xFF10B981)),
                       label: const Text(
-                        'Live MQTT',
+                        'Signal Active',
                         style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold),
                       ),
                       style: OutlinedButton.styleFrom(
@@ -1361,15 +1619,17 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      // Delete Device button
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Color(0xFFF87171), size: 18),
-                        tooltip: 'Delete Device',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        onPressed: () => _confirmDeleteDevice(device),
-                      ),
+                      if (session.isSuperAdmin && !isAssigned) ...[
+                        const SizedBox(width: 6),
+                        // Safe Deletion: Only Super Admin can delete, and only if device is unassigned
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, color: Color(0xFFF87171), size: 18),
+                          tooltip: 'Delete Device',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          onPressed: () => _confirmDeleteDevice(device),
+                        ),
+                      ],
                     ],
                   ],
                 ),
@@ -1384,19 +1644,27 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
   Widget _buildTypeBadge(String productType, String deviceType) {
     Color bg = const Color(0xFF0284C7);
     IconData icon = Icons.memory;
+    String displayType = deviceType;
 
-    if (productType.contains('RECEIVER') || deviceType.contains('Loco')) {
+    final pUpper = productType.toUpperCase();
+    final dUpper = deviceType.toUpperCase();
+
+    if (pUpper.contains('RECEIVER') || dUpper.contains('LOCO') || dUpper.contains('RECEIVER') || pUpper.contains('RX')) {
       bg = const Color(0xFF2563EB);
       icon = Icons.directions_transit;
-    } else if (productType.contains('TRANSMITTER') || deviceType.contains('Dead-End')) {
+      displayType = 'Loco Device';
+    } else if (pUpper.contains('TRANSMITTER') || dUpper.contains('DEAD') || dUpper.contains('TRANSMITTER') || pUpper.contains('TX')) {
       bg = const Color(0xFF059669);
       icon = Icons.vertical_align_bottom;
-    } else if (productType.contains('REPEATER') || deviceType.contains('Portable')) {
+      displayType = 'Dead End Device';
+    } else if (pUpper.contains('REPEATER') || dUpper.contains('PORTABLE') || dUpper.contains('POINTSMAN')) {
       bg = const Color(0xFFD97706);
       icon = Icons.cell_tower;
-    } else if (productType.contains('COUPLING')) {
+      displayType = 'Pointsman Device';
+    } else if (pUpper.contains('COUPLING') || dUpper.contains('COUPLING')) {
       bg = const Color(0xFF7C3AED);
       icon = Icons.link;
+      displayType = 'Coupling Device';
     }
 
     return Container(
@@ -1412,7 +1680,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           Icon(icon, size: 12, color: bg),
           const SizedBox(width: 4),
           Text(
-            deviceType,
+            displayType,
             style: TextStyle(color: bg, fontSize: 10, fontWeight: FontWeight.bold),
           ),
         ],
@@ -1458,276 +1726,6 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  void _showAddDeviceModal(BuildContext parentContext) {
-    final devIdCtrl = TextEditingController();
-    final devNameCtrl = TextEditingController();
-    final serialCtrl = TextEditingController();
-    final hwVerCtrl = TextEditingController(text: '1.0');
-    final fwVerCtrl = TextEditingController(text: '2.0.0');
-
-    String selectedType = 'Loco Unit';
-    String productType = 'RECEIVER';
-    bool isSubmitting = false;
-    
-    XFile? deviceImageFile;
-    XFile? simImageFile;
-    final ImagePicker picker = ImagePicker();
-
-    Future<void> pickImage(bool isDevice) async {
-      final ImageSource? source = await _showImageSourceDialog(parentContext);
-      if (source == null) return;
-      try {
-        final XFile? picked = await picker.pickImage(source: source, imageQuality: 70);
-        if (picked != null) {
-          if (isDevice) deviceImageFile = picked;
-          else simImageFile = picked;
-        }
-      } catch (e) {
-        // Handle error
-      }
-    }
-
-    showModalBottomSheet(
-      context: parentContext,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.85,
-              decoration: const BoxDecoration(
-                color: Color(0xFF0F172A),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-                left: 20,
-                right: 20,
-                top: 20,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0284C7).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(Icons.add_circle, color: Color(0xFF38BDF8), size: 22),
-                          ),
-                          const SizedBox(width: 10),
-                          const Text(
-                            'Register Real IoT Device',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white60),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const Divider(color: Color(0xFF334155)),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        const SizedBox(height: 8),
-                        _buildInputField('Device ID / Thing Name *', devIdCtrl, 'e.g. RX-06, TX-06, LD-002, DE-002'),
-                        const SizedBox(height: 12),
-                        _buildInputField('Device Name', devNameCtrl, 'e.g. Shunting Receiver Unit North Yard'),
-                        const SizedBox(height: 12),
-                        _buildInputField('Serial Number *', serialCtrl, 'e.g. SN-RX-06-2026'),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Device & Product Type *',
-                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1E293B),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFF334155)),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              isExpanded: true,
-                              dropdownColor: const Color(0xFF1E293B),
-                              style: const TextStyle(color: Colors.white, fontSize: 14),
-                              value: selectedType,
-                              items: const [
-                                DropdownMenuItem(value: 'Loco Unit', child: Text('Loco Unit (Receiver / LD)')),
-                                DropdownMenuItem(value: 'Dead-End', child: Text('Dead-End (Transmitter / DE)')),
-                                DropdownMenuItem(value: 'Portable', child: Text('Portable (Repeater / Trackside)')),
-                                DropdownMenuItem(value: 'Coupling', child: Text('Coupling Unit (Sensor)')),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setModalState(() {
-                                    selectedType = val;
-                                    if (val == 'Loco Unit') productType = 'RECEIVER';
-                                    if (val == 'Dead-End') productType = 'TRANSMITTER';
-                                    if (val == 'Portable') productType = 'REPEATER';
-                                    if (val == 'Coupling') productType = 'COUPLING';
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(child: _buildInputField('Hardware Version', hwVerCtrl, '1.0')),
-                            const SizedBox(width: 12),
-                            Expanded(child: _buildInputField('Firmware Version', fwVerCtrl, '2.0.0')),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Upload Images (Optional, for Transparency)',
-                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () async {
-                                  await pickImage(true);
-                                  setModalState(() {});
-                                },
-                                icon: Icon(deviceImageFile != null ? Icons.check_circle : Icons.camera_alt, 
-                                  color: deviceImageFile != null ? Colors.green : const Color(0xFF38BDF8), size: 16),
-                                label: Text(deviceImageFile != null ? 'Device Selected' : 'Device Photo',
-                                  style: TextStyle(color: deviceImageFile != null ? Colors.green : const Color(0xFF38BDF8), fontSize: 11)),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  side: BorderSide(color: deviceImageFile != null ? Colors.green : const Color(0xFF38BDF8)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () async {
-                                  await pickImage(false);
-                                  setModalState(() {});
-                                },
-                                icon: Icon(simImageFile != null ? Icons.check_circle : Icons.sim_card, 
-                                  color: simImageFile != null ? Colors.green : const Color(0xFF38BDF8), size: 16),
-                                label: Text(simImageFile != null ? 'SIM Selected' : 'SIM Photo',
-                                  style: TextStyle(color: simImageFile != null ? Colors.green : const Color(0xFF38BDF8), fontSize: 11)),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  side: BorderSide(color: simImageFile != null ? Colors.green : const Color(0xFF38BDF8)),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: isSubmitting
-                                ? null
-                                : () async {
-                                    final idVal = devIdCtrl.text.trim();
-                                    final serVal = serialCtrl.text.trim();
-                                    final nameVal = devNameCtrl.text.trim();
-
-                                    if (idVal.isEmpty || serVal.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Device ID and Serial Number are required.')),
-                                      );
-                                      return;
-                                    }
-
-                                    setModalState(() => isSubmitting = true);
-
-                                    final payload = {
-                                      'device_id': idVal,
-                                      'device_name': nameVal.isNotEmpty ? nameVal : idVal,
-                                      'serial_number': serVal,
-                                      'product_type': productType,
-                                      'device_type': selectedType,
-                                      'hardware_version': hwVerCtrl.text.trim(),
-                                      'firmware_version': fwVerCtrl.text.trim(),
-                                      'manufacturing_date': DateTime.now().toIso8601String().split('T')[0],
-                                      'sensors_config': [
-                                        {'name': 'Ultrasonic Distance Sensor', 'type': 'ANALOG', 'pin': 'PA1'},
-                                        {'name': 'LiPo Battery Monitor', 'type': 'ADC', 'pin': 'PB0'},
-                                        {'name': 'SIMCOM A7672S GSM/LTE', 'type': 'UART', 'pin': 'USART1'}
-                                      ],
-                                      'health_status': 'ONLINE',
-                                    };
-
-                                    final res = await ApiService.upsertDeviceRegistryWithImages(
-                                      payload: payload,
-                                      deviceImage: deviceImageFile,
-                                      deviceSim: simImageFile,
-                                    );
-
-                                    if (context.mounted) {
-                                      if (res['success']) {
-                                        Navigator.pop(context);
-                                        ScaffoldMessenger.of(parentContext).showSnackBar(
-                                          SnackBar(
-                                            content: Text('Device "$idVal" registered successfully!'),
-                                            backgroundColor: Colors.green,
-                                          ),
-                                        );
-                                        _fetchInventory();
-                                      } else {
-                                        setModalState(() => isSubmitting = false);
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                            content: Text(res['message'] ?? 'Failed to register device'),
-                                            backgroundColor: Colors.redAccent,
-                                          ),
-                                        );
-                                      }
-                                    }
-                                  },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF0284C7),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            child: const Text(
-                                    'REGISTER DEVICE',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                                  ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isSubmitting) ...[
-                    const SizedBox(height: 16),
-                    const LinearProgressIndicator(color: Color(0xFF38BDF8), backgroundColor: Colors.white12),
-                    const SizedBox(height: 8),
-                    const Center(child: Text('Uploading and saving device...', style: TextStyle(color: Colors.white54, fontSize: 12))),
-                  ],
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
   }
 

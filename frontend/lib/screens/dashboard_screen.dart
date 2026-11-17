@@ -292,8 +292,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ldDevice: sessionData['ldDevice'] ?? 'LD-???',
                 deDevice: sessionData['deDevice'] ?? 'DE-???',
                 distance: sessionData['distance'] ?? '--m',
+                speed: sessionData['speed'] ?? '0.0 km/h',
                 isClosing: sessionData['isClosing'] == true,
                 isExpanded: true,
+                hasLcGate: sessionData['hasLcGate'] == true,
+                lcGateNumber: sessionData['lcGateNumber'],
+                lcGateStatus: sessionData['lcGateStatus'],
               )).toList(),
             ),
           ),
@@ -549,8 +553,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ldDevice: sessionData['ldDevice'] ?? 'LD',
           deDevice: sessionData['deDevice'] ?? 'DE',
           distance: sessionData['distance'] ?? '--m',
+          speed: sessionData['speed'] ?? '0.0 km/h',
           isClosing: sessionData['isClosing'] == true,
           isExpanded: true,
+          hasLcGate: sessionData['hasLcGate'] == true,
+          lcGateNumber: sessionData['lcGateNumber'],
+          lcGateStatus: sessionData['lcGateStatus'],
         )).toList(),
       ),
     );
@@ -563,8 +571,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String ldDevice,
     required String deDevice,
     required String distance,
+    String speed = '0.0 km/h',
     required bool isClosing,
     required bool isExpanded,
+    bool hasLcGate = false,
+    String? lcGateNumber,
+    String? lcGateStatus,
   }) {
     return Container(
       width: isExpanded ? double.infinity : 240,
@@ -637,7 +649,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ],
                     ),
-                    SizedBox(height: isExpanded ? 24 : 16), // Spacer equivalent
+                    if (hasLcGate) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.shield, size: 10, color: Color(0xFF34D399)),
+                            const SizedBox(width: 4),
+                            Text(
+                              'LC Gate: ${lcGateNumber ?? "Assigned"} • ${lcGateStatus == "CLOSED_INTERLOCKED" ? "INTERLOCKED" : "OPEN"}',
+                              style: const TextStyle(color: Color(0xFF34D399), fontSize: 8.5, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: isExpanded ? 18 : 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -654,10 +688,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
                               ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(Icons.speed, size: 12, color: Color(0xFF38BDF8)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Speed: $speed',
+                                    style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 8),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
@@ -677,6 +722,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: -0.5,
                               ),
+                            ),
+                            const Text(
+                              'Buffer Target',
+                              style: TextStyle(color: Colors.white38, fontSize: 8.5),
                             ),
                           ],
                         ),

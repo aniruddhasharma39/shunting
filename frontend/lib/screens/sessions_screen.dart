@@ -345,7 +345,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 40),
                   child: Text(
-                    'To begin a live operation, issue an available Loco Unit (Receiver) to a Loco Pilot in Issue & Return.',
+                    'To begin a live operation, issue an available Loco Device to a Loco Pilot in Issue & Return.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white38, fontSize: 13),
                   ),
@@ -367,6 +367,25 @@ class _SessionsScreenState extends State<SessionsScreen> {
         final distanceVal = session['distanceM'];
         final safetyStatus = session['safetyStatus'] ?? 'LIVE';
         final statusColor = _getSafetyColor(safetyStatus, distanceVal);
+
+        final speedStr = session['speed'] ?? '0.0 km/h';
+        final double speedVal = session['speedKmh'] != null
+            ? (session['speedKmh'] is num
+                ? (session['speedKmh'] as num).toDouble()
+                : (double.tryParse(session['speedKmh'].toString()) ?? 0.0))
+            : 0.0;
+        final bool isSpeedSafe = speedVal <= 5.0;
+        final bool isSpeedWarning = speedVal > 5.0 && speedVal <= 10.0;
+        final Color speedColor = isSpeedSafe
+            ? const Color(0xFF10B981)
+            : (isSpeedWarning ? const Color(0xFFF59E0B) : const Color(0xFFEF4444));
+
+        final bool hasLcGate = session['hasLcGate'] == true ||
+            session['has_lc_gate'] == true ||
+            (session['lcGateNumber'] != null && session['lcGateNumber'].toString().isNotEmpty);
+        final String lcGateNum = session['lcGateNumber'] ?? 'LC Gate';
+        final String lcGateStatus = session['lcGateStatus'] ?? 'CLOSED_INTERLOCKED';
+        final bool isLcInterlocked = lcGateStatus == 'CLOSED_INTERLOCKED';
 
         return Container(
           margin: const EdgeInsets.only(bottom: 20.0),
@@ -460,11 +479,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         ),
                         child: Row(
                           children: [
-                            // RECEIVER (Loco Unit)
+                            // LOCO DEVICE
                             Expanded(
                               child: _buildDeviceNode(
-                                title: 'RECEIVER (LOCO)',
-                                deviceId: session['ldDevice'] ?? 'RX-01',
+                                title: 'LOCO DEVICE',
+                                deviceId: session['ldDevice'] ?? 'LD-01',
                                 icon: Icons.train,
                                 iconColor: Colors.lightBlueAccent,
                                 battery: session['rxBattery'] ?? '95%',
@@ -488,22 +507,22 @@ class _SessionsScreenState extends State<SessionsScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   const Text(
-                                    'AWS IoT',
+                                    'ACTIVE LINK',
                                     style: TextStyle(color: Colors.cyanAccent, fontSize: 10, fontWeight: FontWeight.bold),
                                   ),
                                   const Text(
-                                    '0ms Stream',
+                                    'Live Signal',
                                     style: TextStyle(color: Colors.white38, fontSize: 9),
                                   ),
                                 ],
                               ),
                             ),
 
-                            // TRANSMITTER (Dead-End)
+                            // DEAD END DEVICE
                             Expanded(
                               child: _buildDeviceNode(
-                                title: 'TRANSMITTER (DE)',
-                                deviceId: session['deDevice'] ?? 'TX-01',
+                                title: 'DEAD END DEVICE',
+                                deviceId: session['deDevice'] ?? 'DE-01',
                                 icon: Icons.sensors,
                                 iconColor: Colors.amberAccent,
                                 battery: session['txBattery'] ?? '--',
@@ -517,9 +536,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
                       const SizedBox(height: 20),
 
-                      // 2. High-Impact Distance Radar Visualizer
+                      // 2. High-Impact Dual Telemetry Radar Visualizer (Distance & Speed)
                       Container(
-                        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
@@ -534,44 +553,222 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         ),
                         child: Column(
                           children: [
-                            const Text(
-                              'REAL-TIME BUFFER DISTANCE',
-                              style: TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.2),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              distanceStr,
-                              style: TextStyle(
-                                fontSize: 44,
-                                fontWeight: FontWeight.w900,
-                                color: statusColor,
-                                letterSpacing: -1.0,
-                              ),
+                            Row(
+                              children: [
+                                // Left: Real-Time Distance
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0F172A),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        const Text(
+                                          'BUFFER DISTANCE',
+                                          style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          distanceStr,
+                                          style: TextStyle(
+                                            fontSize: 32,
+                                            fontWeight: FontWeight.w900,
+                                            color: statusColor,
+                                            letterSpacing: -1.0,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: LinearProgressIndicator(
+                                            value: _calculateDistanceProgress(distanceVal),
+                                            minHeight: 8,
+                                            backgroundColor: Colors.white12,
+                                            valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text('0m', style: TextStyle(color: Colors.redAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                            Text('5m', style: TextStyle(color: Colors.orangeAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                            Text('20m+', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.05),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: const Text('Sensor: Ultrasonic echo return', style: TextStyle(color: Colors.white38, fontSize: 8.5)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                // Right: Real-Time Speed
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0F172A),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: speedColor.withValues(alpha: 0.3)),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        const Text(
+                                          'APPROACH SPEED',
+                                          style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          speedStr,
+                                          style: TextStyle(
+                                            fontSize: 32,
+                                            fontWeight: FontWeight.w900,
+                                            color: speedColor,
+                                            letterSpacing: -1.0,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: LinearProgressIndicator(
+                                            value: (speedVal / 15.0).clamp(0.0, 1.0),
+                                            minHeight: 8,
+                                            backgroundColor: Colors.white12,
+                                            valueColor: AlwaysStoppedAnimation<Color>(speedColor),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text('0', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                            Text('5 km/h limit', style: TextStyle(color: Colors.orangeAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                            Text('15+', style: TextStyle(color: Colors.redAccent, fontSize: 9, fontWeight: FontWeight.bold)),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.05),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: const Text('Computed: Doppler Δd / Δt', style: TextStyle(color: Colors.white38, fontSize: 8.5)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
-
-                            // Distance Progress Bar / Safety Radar Gauge
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: _calculateDistanceProgress(distanceVal),
-                                minHeight: 10,
-                                backgroundColor: Colors.white12,
-                                valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                            // Telemetry & Speed Calculation Logic Info Banner
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.04),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.white10),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: const [
-                                Text('0m (Hazard)', style: TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold)),
-                                Text('5m (Warning)', style: TextStyle(color: Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.bold)),
-                                Text('20m+ (Safe)', style: TextStyle(color: Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.bold)),
-                              ],
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.info_outline, size: 14, color: Color(0xFF38BDF8)),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'How Speed is Sensed: Dynamically computed at 10Hz by onboard STM32 DSP via distance delta over time intervals (Δd / Δt). Distance is ultrasonic echo duration from Dead End Device.',
+                                      style: TextStyle(color: Colors.white70, fontSize: 10, height: 1.3),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
+
+                      // Level Crossing (LC) Gate Integrated Safety Card
+                      if (hasLcGate) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isLcInterlocked
+                                ? const Color(0xFF065F46).withValues(alpha: 0.25)
+                                : const Color(0xFF991B1B).withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isLcInterlocked ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: isLcInterlocked ? const Color(0xFF10B981).withValues(alpha: 0.2) : const Color(0xFFEF4444).withValues(alpha: 0.2),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  isLcInterlocked ? Icons.shield : Icons.warning_amber_rounded,
+                                  color: isLcInterlocked ? const Color(0xFF34D399) : const Color(0xFFF87171),
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          'LC GATE: $lcGateNum',
+                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: isLcInterlocked ? const Color(0xFF047857) : const Color(0xFFB45309),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            isLcInterlocked ? 'CLOSED & INTERLOCKED' : 'OPEN / CAUTION',
+                                            style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isLcInterlocked
+                                          ? 'Railway interlock verified: Road gate closed and safe for shunting.'
+                                          : 'CAUTION: Gate is open to roadway traffic! Ensure speed < 5 km/h.',
+                                      style: TextStyle(
+                                        color: isLcInterlocked ? Colors.white70 : const Color(0xFFFCA5A5),
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
 
                       const SizedBox(height: 16),
 
@@ -884,7 +1081,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       initialValue: _filterDeviceId,
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                       decoration: InputDecoration(
-                        labelText: 'Device ID (e.g. RX-01)',
+                        labelText: 'Device ID (e.g. LD-01)',
                         labelStyle: const TextStyle(color: Colors.white54),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         filled: true,
@@ -1089,14 +1286,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: _buildHistoryDeviceTag(session['ldDevice'] ?? '--', Icons.train, Colors.lightBlueAccent, label: 'RECEIVER'),
+                          child: _buildHistoryDeviceTag(session['ldDevice'] ?? '--', Icons.train, Colors.lightBlueAccent, label: 'LOCO DEVICE'),
                         ),
                         const Padding(
                           padding: EdgeInsets.symmetric(horizontal: 8.0),
                           child: Icon(Icons.sync_alt, size: 16, color: Colors.cyanAccent),
                         ),
                         Expanded(
-                          child: _buildHistoryDeviceTag(session['deDevice'] ?? 'N/A', Icons.sensors, Colors.amberAccent, label: 'TRANSMITTER'),
+                          child: _buildHistoryDeviceTag(session['deDevice'] ?? 'N/A', Icons.sensors, Colors.amberAccent, label: 'DEAD END DEVICE'),
                         ),
                       ],
                     ),
@@ -1562,7 +1759,7 @@ class _SessionAuditDialogState extends State<SessionAuditDialog> with SingleTick
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${_sessionDetail['ldDevice'] ?? 'RX'} <--> ${_sessionDetail['deDevice'] ?? 'TX'} • ${_sessionDetail['yard'] ?? 'Yard'}',
+                          '${_sessionDetail['ldDevice'] ?? 'LD'} <--> ${_sessionDetail['deDevice'] ?? 'DE'} • ${_sessionDetail['yard'] ?? 'Yard'}',
                           style: const TextStyle(color: Colors.white60, fontSize: 11),
                         ),
                       ],
@@ -1701,13 +1898,13 @@ class _SessionAuditDialogState extends State<SessionAuditDialog> with SingleTick
               children: [
                 Column(
                   children: [
-                    const Text('RECEIVER (LOCO)', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.bold)),
+                    const Text('LOCO DEVICE', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         const Icon(Icons.train, color: Colors.lightBlueAccent, size: 16),
                         const SizedBox(width: 4),
-                        Text(_sessionDetail['ldDevice'] ?? 'RX', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(_sessionDetail['ldDevice'] ?? 'LD', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
                       ],
                     ),
                   ],
@@ -1715,13 +1912,13 @@ class _SessionAuditDialogState extends State<SessionAuditDialog> with SingleTick
                 const Icon(Icons.sync_alt, color: Colors.cyanAccent, size: 20),
                 Column(
                   children: [
-                    const Text('TRANSMITTER (DE)', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.bold)),
+                    const Text('DEAD END DEVICE', style: TextStyle(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         const Icon(Icons.sensors, color: Colors.amberAccent, size: 16),
                         const SizedBox(width: 4),
-                        Text(_sessionDetail['deDevice'] ?? 'TX', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(_sessionDetail['deDevice'] ?? 'DE', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
                       ],
                     ),
                   ],

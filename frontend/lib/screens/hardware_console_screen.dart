@@ -211,17 +211,6 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
           ),
         ),
       ),
-      floatingActionButton: (session.isMaintenanceUser || session.isSuperAdmin)
-          ? FloatingActionButton.extended(
-              onPressed: () => _showAddDeviceModal(context),
-              backgroundColor: const Color(0xFF0284C7),
-              icon: const Icon(Icons.add_circle_outline, color: Colors.white),
-              label: const Text(
-                'Register IoT Device',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-              ),
-            )
-          : null,
     );
   }
 
@@ -234,7 +223,7 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
     return Row(
       children: [
         _buildStatCard(
-          title: 'Total Things',
+          title: 'Total Devices',
           value: total.toString(),
           icon: Icons.devices_other,
           color: const Color(0xFF3B82F6),
@@ -373,11 +362,18 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
           ),
           ..._productTypes.map((type) {
             final isSelected = _selectedType == type;
+            final chipLabel = type == 'RECEIVER'
+                ? 'Loco Device'
+                : type == 'TRANSMITTER'
+                    ? 'Dead End Device'
+                    : type == 'REPEATER'
+                        ? 'Pointsman Device'
+                        : type;
             return Padding(
               padding: const EdgeInsets.only(right: 6),
               child: FilterChip(
                 label: Text(
-                  type,
+                  chipLabel,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
@@ -800,22 +796,23 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
   Widget _buildProductTypeBadge(String productType) {
     Color bg;
     Color fg;
-    switch (productType.toUpperCase()) {
-      case 'RECEIVER':
-        bg = const Color(0xFFEFF6FF);
-        fg = const Color(0xFF1D4ED8);
-        break;
-      case 'TRANSMITTER':
-        bg = const Color(0xFFFAF5FF);
-        fg = const Color(0xFF7E22CE);
-        break;
-      case 'REPEATER':
-        bg = const Color(0xFFFFF7ED);
-        fg = const Color(0xFFC2410C);
-        break;
-      default:
-        bg = const Color(0xFFF3F4F6);
-        fg = const Color(0xFF374151);
+    String label = productType.toUpperCase();
+
+    if (label.contains('RECEIVER') || label.contains('RX') || label.contains('LOCO')) {
+      bg = const Color(0xFFEFF6FF);
+      fg = const Color(0xFF1D4ED8);
+      label = 'LOCO DEVICE';
+    } else if (label.contains('TRANSMITTER') || label.contains('TX') || label.contains('DEAD')) {
+      bg = const Color(0xFFFAF5FF);
+      fg = const Color(0xFF7E22CE);
+      label = 'DEAD END DEVICE';
+    } else if (label.contains('REPEATER') || label.contains('PORTABLE')) {
+      bg = const Color(0xFFFFF7ED);
+      fg = const Color(0xFFC2410C);
+      label = 'POINTSMAN DEVICE';
+    } else {
+      bg = const Color(0xFFF3F4F6);
+      fg = const Color(0xFF374151);
     }
 
     return Container(
@@ -826,7 +823,7 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
         border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
       child: Text(
-        productType.toUpperCase(),
+        label,
         style: TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.bold),
       ),
     );
@@ -1048,131 +1045,6 @@ class _HardwareConsoleScreenState extends State<HardwareConsoleScreen> {
           ],
         ],
       ),
-    );
-  }
-
-  void _showAddDeviceModal(BuildContext context) {
-    final formKey = GlobalKey<FormState>();
-    final deviceIdCtrl = TextEditingController();
-    final deviceNameCtrl = TextEditingController();
-    final serialCtrl = TextEditingController();
-    final hwVerCtrl = TextEditingController(text: '1.0');
-    final fwVerCtrl = TextEditingController(text: '2.0.0');
-    String selectedType = 'RECEIVER';
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.add_to_photos, color: Color(0xFF0284C7)),
-                  SizedBox(width: 8),
-                  Text('Register IoT Thing', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextFormField(
-                        controller: deviceIdCtrl,
-                        decoration: const InputDecoration(labelText: 'Device Code (e.g. RX-03)'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: deviceNameCtrl,
-                        decoration: const InputDecoration(labelText: 'Device Name / Description'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 10),
-                      TextFormField(
-                        controller: serialCtrl,
-                        decoration: const InputDecoration(labelText: 'Serial Number (e.g. SN-RX-03)'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedType,
-                        decoration: const InputDecoration(labelText: 'Product Type'),
-                        items: ['RECEIVER', 'TRANSMITTER', 'REPEATER']
-                            .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setModalState(() => selectedType = val);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: hwVerCtrl,
-                              decoration: const InputDecoration(labelText: 'HW Version'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              controller: fwVerCtrl,
-                              decoration: const InputDecoration(labelText: 'FW Version'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    if (formKey.currentState?.validate() ?? false) {
-                      Navigator.pop(dialogCtx);
-                      final res = await ApiService.upsertDeviceRegistry({
-                        'device_id': deviceIdCtrl.text.trim(),
-                        'device_name': deviceNameCtrl.text.trim(),
-                        'serial_number': serialCtrl.text.trim(),
-                        'product_type': selectedType,
-                        'hardware_version': hwVerCtrl.text.trim(),
-                        'firmware_version': fwVerCtrl.text.trim(),
-                        'sensors_config': [],
-                        'health_status': 'ONLINE',
-                      });
-                      if (res['success']) {
-                        _fetchRegistry();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Device registered in AWS IoT Registry!')),
-                          );
-                        }
-                      } else {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(res['message'] ?? 'Registration failed')),
-                          );
-                        }
-                      }
-                    }
-                  },
-                  child: const Text('Save to Registry'),
-                ),
-              ],
-            );
-          },
-        );
-      },
     );
   }
 }

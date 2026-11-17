@@ -3,7 +3,28 @@ const awsIotBridge = require('../services/awsIotBridge');
 
 const getFilterOptions = async (req, res) => {
   try {
-    const yardRes = await db.query(`SELECT yard_name FROM yards ORDER BY yard_name ASC`);
+    const user = req.user;
+    let yardWhere = '';
+    let yardParams = [];
+
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        yardParams.push(user.assignedZones);
+        yardWhere = `WHERE zone = ANY($1)`;
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        yardParams.push(user.assignedDivisions);
+        yardWhere = `WHERE division = ANY($1)`;
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        if (user.assignedYardIds && user.assignedYardIds.length > 0) {
+          yardParams.push(user.assignedYardIds);
+          yardWhere = `WHERE id = ANY($1)`;
+        } else {
+          yardWhere = `WHERE 1=0`;
+        }
+      }
+    }
+
+    const yardRes = await db.query(`SELECT yard_name FROM yards ${yardWhere} ORDER BY yard_name ASC`, yardParams);
     const pilotRes = await db.query(`
       SELECT DISTINCT name FROM (
         SELECT employee_name as name FROM shunting_sessions WHERE employee_name IS NOT NULL
@@ -74,6 +95,10 @@ const getSessions = async (req, res) => {
         ss.employee_id_number as holder_employee_id,
         yl.line_name,
         yl.line_number,
+        yl.has_lc_gate,
+        yl.lc_gate_number,
+        yl.lc_gate_status,
+        yl.lc_gate_distance,
         y.yard_name,
         y.yard_code,
         ss.manual_close_reason,
@@ -108,7 +133,30 @@ const getSessions = async (req, res) => {
       paramIndex++;
     }
 
-    // Removed role-based filtering per user request to show all sessions for all levels
+    // Role-based geographic access control (RBAC):
+    // Users only see sessions belonging to their assigned Zone, Division, or Yard.
+    const user = req.user;
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        ssParams.push(user.assignedZones);
+        ssWhere.push(`y.zone = ANY($${paramIndex})`);
+        paramIndex++;
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        ssParams.push(user.assignedDivisions);
+        ssWhere.push(`y.division = ANY($${paramIndex})`);
+        paramIndex++;
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        const yardIds = user.assignedYardIds || [];
+        if (yardIds.length > 0) {
+          ssParams.push(yardIds);
+          ssWhere.push(`COALESCE(ss.yard_id, yl.yard_id) = ANY($${paramIndex})`);
+          paramIndex++;
+        } else {
+          ssWhere.push(`1=0`);
+        }
+      }
+    }
+
     if (ssWhere.length > 0) {
       ssQuery += ` WHERE ` + ssWhere.join(' AND ');
     }
@@ -232,9 +280,9 @@ const getSessions = async (req, res) => {
         id: s.id,
         session_code: s.session_code,
         ldDevice: ldDev,
-        ldDeviceType: 'RECEIVER',
+        ldDeviceType: 'Loco Device',
         deDevice: deDeviceName,
-        deDeviceType: 'TRANSMITTER',
+        deDeviceType: 'Dead End Device',
         startTime: s.start_time,
         endTime: s.end_time,
         duration: durationStr,
@@ -262,7 +310,11 @@ const getSessions = async (req, res) => {
         rxSignal: `${rxSignal} dBm`,
         txSignal: `${txSignal} dBm`,
         lastTelemetryTime: lastTelemetryTime,
-        isAwsPaired: true
+        isAwsPaired: true,
+        hasLcGate: s.has_lc_gate || false,
+        lcGateNumber: s.lc_gate_number || null,
+        lcGateStatus: s.lc_gate_status || 'CLOSED_INTERLOCKED',
+        lcGateDistance: s.lc_gate_distance != null ? Number(s.lc_gate_distance) : null
       });
     }
 

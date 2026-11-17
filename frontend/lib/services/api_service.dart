@@ -423,12 +423,22 @@ class ApiService {
 
 
 
-  static Future<Map<String, dynamic>> createYard(String yardName, String location) async {
+  static Future<Map<String, dynamic>> createYard({
+    required String yardName,
+    required String zone,
+    required String division,
+    String? location,
+  }) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/yards'),
         headers: _authHeaders(),
-        body: jsonEncode({'yard_name': yardName, 'location': location})
+        body: jsonEncode({
+          'yard_name': yardName,
+          'zone': zone,
+          'division': division,
+          'location': location ?? '$division, $zone',
+        }),
       );
       final data = jsonDecode(response.body);
       if (response.statusCode == 201) return {'success': true, 'data': data};
@@ -449,12 +459,27 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> addYardLine(String yardId, String lineName, String lineCode) async {
+  static Future<Map<String, dynamic>> addYardLine({
+    required String yardId,
+    required String lineName,
+    required String lineType,
+    bool hasLcGate = false,
+    String? lcGateNumber,
+    String? lcGateStatus,
+    double? lcGateDistance,
+  }) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/yards/$yardId/lines'),
         headers: _authHeaders(),
-        body: jsonEncode({'line_name': lineName, 'line_code': lineCode, 'line_type': 'Standard'})
+        body: jsonEncode({
+          'line_name': lineName,
+          'line_type': lineType,
+          'has_lc_gate': hasLcGate,
+          'lc_gate_number': lcGateNumber,
+          'lc_gate_status': lcGateStatus ?? 'CLOSED_INTERLOCKED',
+          'lc_gate_distance': lcGateDistance,
+        }),
       );
       final data = jsonDecode(response.body);
       if (response.statusCode == 201) return {'success': true, 'data': data};

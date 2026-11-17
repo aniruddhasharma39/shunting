@@ -126,3 +126,4 @@ dist
 .vscode/
 *.swp
 *.pem
+*.zip

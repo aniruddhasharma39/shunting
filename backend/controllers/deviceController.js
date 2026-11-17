@@ -15,71 +15,14 @@ async function uploadToCloudinary(fileBuffer, publicId) {
   });
 }
 
-// @desc    Register a new device
+// @desc    Register a new device (Disabled - devices provision automatically via AWS IoT boot)
 // @route   POST /api/devices
 // @access  Super Admin / Yard Admin / Hardware Engineer
 const registerDevice = async (req, res) => {
-  try {
-    const { device_code, device_type, yard_id } = req.body;
-    if (!device_code || !device_type) {
-      return res.status(400).json({ message: 'Device code and type are required' });
-    }
-
-    // Default yard if not provided
-    let targetYardId = yard_id;
-    if (!targetYardId) {
-      const yardRes = await db.query('SELECT id FROM yards LIMIT 1');
-      targetYardId = yardRes.rows[0]?.id;
-    }
-
-    // Determine product_type for device_registry
-    let productType = 'RECEIVER';
-    if (device_type === 'Dead-End' || device_type === 'Dead-End Unit' || device_code.startsWith('TX') || device_code.startsWith('DE')) {
-      productType = 'TRANSMITTER';
-    } else if (device_type === 'Portable' || device_code.startsWith('RP') || device_code.startsWith('PD')) {
-      productType = 'REPEATER';
-    } else if (device_type === 'Coupling' || device_code.startsWith('CD')) {
-      productType = 'COUPLING';
-    }
-
-    // 1. Insert into device_registry
-    const regRes = await db.query(`
-      INSERT INTO device_registry (
-        device_id, device_name, serial_number, product_type, device_type,
-        hardware_version, firmware_version, health_status, yard_id, updated_at
-      ) VALUES ($1, $1, $1, $2, $3, '1.0', '1.0.0', 'ONLINE', $4, CURRENT_TIMESTAMP)
-      ON CONFLICT (device_id) DO UPDATE SET
-        device_type = EXCLUDED.device_type,
-        product_type = EXCLUDED.product_type,
-        yard_id = COALESCE(EXCLUDED.yard_id, device_registry.yard_id),
-        updated_at = CURRENT_TIMESTAMP
-      RETURNING *
-    `, [device_code, productType, device_type, targetYardId]);
-
-    const regRow = regRes.rows[0];
-
-    // 2. Insert into devices table with matching UUID
-    const newDevice = await db.query(`
-      INSERT INTO devices (
-        id, device_code, device_type, device_name, serial_number, yard_id, firmware_version, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, '1.0.0', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-      ON CONFLICT (id) DO UPDATE SET
-        device_code = EXCLUDED.device_code,
-        device_type = EXCLUDED.device_type,
-        yard_id = EXCLUDED.yard_id,
-        updated_at = CURRENT_TIMESTAMP
-      ON CONFLICT (device_code) DO UPDATE SET
-        device_type = EXCLUDED.device_type,
-        yard_id = EXCLUDED.yard_id,
-        updated_at = CURRENT_TIMESTAMP
-      RETURNING *
-    `, [regRow.id, device_code, device_type, device_code, device_code, targetYardId]);
-
-    res.status(201).json(newDevice.rows[0]);
-  } catch (error) {
-    console.error('Error in registerDevice:', error);
-    res.status(500).json({ message: 'Server error registering device' });
-  }
+  return res.status(403).json({
+    success: false,
+    message: 'Manual device creation is disabled. Devices are automatically provisioned and registered upon physical boot via AWS IoT.'
+  });
 };
 
 // @desc    Get all devices (joins device_registry + devices, respects is_disabled)
@@ -100,11 +43,11 @@ const getDevices = async (req, res) => {
         COALESCE(
           d.device_type,
           CASE 
-            WHEN dr.product_type ILIKE '%RECEIVER%' OR d.device_code ILIKE 'RX%' OR dr.device_id ILIKE 'RX%' OR d.device_code ILIKE 'LD%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Unit'
-            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR d.device_code ILIKE 'TX%' OR dr.device_id ILIKE 'TX%' OR d.device_code ILIKE 'DE%' OR dr.device_id ILIKE 'DE%' THEN 'Dead-End'
-            WHEN dr.product_type ILIKE '%REPEATER%' OR d.device_code ILIKE 'RP%' OR dr.device_id ILIKE 'RP%' OR d.device_code ILIKE 'PD%' OR dr.device_id ILIKE 'PD%' THEN 'Portable'
-            WHEN dr.product_type ILIKE '%COUPLING%' OR d.device_code ILIKE 'CD%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling'
-            ELSE 'Loco Unit'
+            WHEN dr.product_type ILIKE '%RECEIVER%' OR d.device_code ILIKE 'RX%' OR dr.device_id ILIKE 'RX%' OR d.device_code ILIKE 'LD%' OR dr.device_id ILIKE 'LD%' THEN 'Loco Device'
+            WHEN dr.product_type ILIKE '%TRANSMITTER%' OR d.device_code ILIKE 'TX%' OR dr.device_id ILIKE 'TX%' OR d.device_code ILIKE 'DE%' OR dr.device_id ILIKE 'DE%' THEN 'Dead End Device'
+            WHEN dr.product_type ILIKE '%REPEATER%' OR d.device_code ILIKE 'RP%' OR dr.device_id ILIKE 'RP%' OR d.device_code ILIKE 'PD%' OR dr.device_id ILIKE 'PD%' THEN 'Pointsman Device'
+            WHEN dr.product_type ILIKE '%COUPLING%' OR d.device_code ILIKE 'CD%' OR dr.device_id ILIKE 'CD%' THEN 'Coupling Device'
+            ELSE 'Loco Device'
           END
         ) as device_type,
         COALESCE(
@@ -174,7 +117,42 @@ const getDevices = async (req, res) => {
 
     const params = [];
 
-    // Removed role-based filtering per user request to show all devices for all levels
+    // Role-based geographic access control (RBAC):
+    // Users only see devices belonging to their assigned Zone, Division, or Yard.
+    const user = req.user;
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        params.push(user.assignedZones);
+        const pZone = params.length;
+        const prefixes = user.assignedZones.map(z => {
+          const m = z.match(/\(([^)]+)\)/);
+          return m ? `${m[1]}-%` : `${z.substring(0, 3)}-%`;
+        });
+        params.push(prefixes);
+        const pPre = params.length;
+        query += ` AND (y.zone = ANY($${pZone}) OR dr.device_id LIKE ANY($${pPre}) OR d.device_code LIKE ANY($${pPre}))`;
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        params.push(user.assignedDivisions);
+        const pDiv = params.length;
+        const divPrefixes = user.assignedDivisions.map(d => {
+          if (d.toLowerCase().includes('jaipur')) return '%-JPR-%';
+          if (d.toLowerCase().includes('pune')) return '%-PA-%';
+          if (d.toLowerCase().includes('mumbai central')) return '%-BCT-%';
+          return `%-${d.substring(0, 3).toUpperCase()}-%`;
+        });
+        params.push(divPrefixes);
+        const pPre = params.length;
+        query += ` AND (y.division = ANY($${pDiv}) OR dr.device_id LIKE ANY($${pPre}) OR d.device_code LIKE ANY($${pPre}))`;
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        const yardIds = user.assignedYardIds || [];
+        if (yardIds.length > 0) {
+          params.push(yardIds);
+          query += ` AND COALESCE(d.yard_id, dr.yard_id, yl.yard_id) = ANY($${params.length})`;
+        } else {
+          query += ` AND 1=0`;
+        }
+      }
+    }
 
     if (search && search.trim() !== '') {
       params.push(`%${search.trim()}%`);
@@ -194,12 +172,14 @@ const getDevices = async (req, res) => {
         const pType = (d.product_type || '').toUpperCase();
         const dType = (d.device_type || '').toUpperCase();
         const code = (d.device_code || '').toUpperCase();
-        if (targetType === 'RECEIVER' || targetType === 'LOCO UNIT') {
+        if (targetType.includes('RECEIVER') || targetType.includes('LOCO')) {
           return pType.includes('RECEIVER') || dType.includes('LOCO') || code.startsWith('RX') || code.startsWith('LD');
-        } else if (targetType === 'TRANSMITTER' || targetType === 'DEAD-END') {
+        } else if (targetType.includes('TRANSMITTER') || targetType.includes('DEAD')) {
           return pType.includes('TRANSMITTER') || dType.includes('DEAD') || code.startsWith('TX') || code.startsWith('DE');
-        } else if (targetType === 'REPEATER' || targetType === 'PORTABLE') {
-          return pType.includes('REPEATER') || dType.includes('PORTABLE') || code.startsWith('RP') || code.startsWith('PD');
+        } else if (targetType.includes('REPEATER') || targetType.includes('PORTABLE') || targetType.includes('POINTSMAN')) {
+          return pType.includes('REPEATER') || dType.includes('PORTABLE') || dType.includes('POINTSMAN') || code.startsWith('RP') || code.startsWith('PD');
+        } else if (targetType.includes('COUPLING')) {
+          return pType.includes('COUPLING') || dType.includes('COUPLING') || code.startsWith('CD');
         }
         return pType === targetType || dType === targetType;
       });

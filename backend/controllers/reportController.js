@@ -586,8 +586,8 @@ exports.generateSessionPDF = async (req, res) => {
     metaRow('Session Code', session.session_code, col1X, rowY);
     metaRow('Generated On', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), col2X, rowY);
     rowY += rowH;
-    metaRow('Receiver (Loco Unit)', session.ld_device, col1X, rowY);
-    metaRow('Transmitter (Dead-End)', session.de_device || 'N/A', col2X, rowY);
+    metaRow('Loco Device', session.ld_device, col1X, rowY);
+    metaRow('Dead End Device', session.de_device || 'N/A', col2X, rowY);
     rowY += rowH;
     metaRow('Assigned Yard', session.yard_name === 'N/A' ? 'Not Assigned' : session.yard_name, col1X, rowY);
     metaRow('Track / Pit Line', session.line_name === 'N/A' ? 'Not Assigned' : session.line_name, col2X, rowY);
@@ -691,7 +691,7 @@ exports.generateSessionExcel = async (req, res) => {
     sheet.addRow([]);
 
     sheet.addRow(['Session Metadata:']);
-    sheet.addRow(['Receiver (Loco Unit)', session.ld_device, 'Transmitter (Dead-End)', session.de_device || 'N/A']);
+    sheet.addRow(['Loco Device', session.ld_device, 'Dead End Device', session.de_device || 'N/A']);
     sheet.addRow(['Loco Pilot (Holder)', `${session.holder_name} (${session.holder_employee_id})`, 'Yard / Location', `${session.yard_name} (${session.yard_code})`]);
     sheet.addRow(['Track / Pit Line', `${session.line_name} (Line ${session.line_number})`, 'Session Status', session.status || session.session_status]);
     sheet.addRow(['Session Start', session.start_time ? new Date(session.start_time).toLocaleString() : '--', 'Session End', session.end_time ? new Date(session.end_time).toLocaleString() : 'LIVE']);
@@ -924,8 +924,8 @@ exports.generateRangeReportPDF = async (req, res) => {
 
       // Col 1: Devices
       doc.fillColor('#555555').fontSize(7.5).font('Helvetica')
-         .text('Receiver (Loco)', 50, bY)
-         .text('Transmitter (DE)', 50, bY + 14)
+         .text('Loco Device', 50, bY)
+         .text('Dead End Device', 50, bY + 14)
          .text('Duration', 50, bY + 28)
          .text('Shunting Start', 50, bY + 42);
 

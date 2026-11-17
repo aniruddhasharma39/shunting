@@ -11,21 +11,61 @@ let _lastSweepTime = 0;
 const getDashboardSummary = async (req, res) => {
   try {
     const user = req.user;
-    let yardWhereClause = '';
-    let yardParams = [];
-    
-    if (user && user.role === 'zone_admin') {
-      // The user wants to see ALL devices, regardless of zone or division, for KPIs.
-      yardWhereClause = '';
-    } else if (user && user.role === 'division_admin') {
-      yardWhereClause = '';
-    } else if (user && ['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
-      yardWhereClause = '';
-    }
+    let drParams = [];
+    let ssParams = [];
+    let whereDr = '';
+    let andSs = '';
+    let andDr = '';
 
-    const whereDr = yardWhereClause ? 'WHERE (' + yardWhereClause.replace(/yard_id/g, 'COALESCE(dr.yard_id, yl.yard_id)') + ' OR COALESCE(dr.yard_id, yl.yard_id) IS NULL)' : '';
-    const andSs = yardWhereClause ? 'AND (' + yardWhereClause.replace(/yard_id/g, 'ss.yard_id') + ' OR ss.yard_id IS NULL)' : '';
-    const andDr = yardWhereClause ? 'AND (' + yardWhereClause.replace(/yard_id/g, 'COALESCE(dr.yard_id, yl.yard_id)') + ' OR COALESCE(dr.yard_id, yl.yard_id) IS NULL)' : '';
+    // Role-based geographic access control (RBAC):
+    // Users only see KPIs, devices, and sessions within their assigned Zone, Division, or Yard.
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        drParams.push(user.assignedZones);
+        const pZone = drParams.length;
+        const prefixes = user.assignedZones.map(z => {
+          const m = z.match(/\(([^)]+)\)/);
+          return m ? `${m[1]}-%` : `${z.substring(0, 3)}-%`;
+        });
+        drParams.push(prefixes);
+        const pPre = drParams.length;
+        whereDr = `WHERE (y.zone = ANY($${pZone}) OR dr.device_id LIKE ANY($${pPre}))`;
+        andDr = `AND (y.zone = ANY($${pZone}) OR dr.device_id LIKE ANY($${pPre}))`;
+
+        ssParams.push(user.assignedZones);
+        andSs = `AND (y.zone = ANY($1))`;
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        drParams.push(user.assignedDivisions);
+        const pDiv = drParams.length;
+        const divPrefixes = user.assignedDivisions.map(d => {
+          if (d.toLowerCase().includes('jaipur')) return '%-JPR-%';
+          if (d.toLowerCase().includes('pune')) return '%-PA-%';
+          if (d.toLowerCase().includes('mumbai central')) return '%-BCT-%';
+          return `%-${d.substring(0, 3).toUpperCase()}-%`;
+        });
+        drParams.push(divPrefixes);
+        const pPre = drParams.length;
+        whereDr = `WHERE (y.division = ANY($${pDiv}) OR dr.device_id LIKE ANY($${pPre}))`;
+        andDr = `AND (y.division = ANY($${pDiv}) OR dr.device_id LIKE ANY($${pPre}))`;
+
+        ssParams.push(user.assignedDivisions);
+        andSs = `AND (y.division = ANY($1))`;
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        const yardIds = user.assignedYardIds || [];
+        if (yardIds.length > 0) {
+          drParams.push(yardIds);
+          whereDr = `WHERE (COALESCE(dr.yard_id, yl.yard_id) = ANY($1))`;
+          andDr = `AND (COALESCE(dr.yard_id, yl.yard_id) = ANY($1))`;
+
+          ssParams.push(yardIds);
+          andSs = `AND (COALESCE(ss.yard_id, yl.yard_id) = ANY($1))`;
+        } else {
+          whereDr = `WHERE 1=0`;
+          andDr = `AND 1=0`;
+          andSs = `AND 1=0`;
+        }
+      }
+    }
 
     // Run background sweep to ensure stale sessions are transitioned to history
     // Rate-limited to once per 60 seconds to avoid DB saturation from polling
@@ -48,9 +88,10 @@ const getDashboardSummary = async (req, res) => {
         GROUP BY device_id
       ) dt ON dr.device_id = dt.device_id
       LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
+      LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
       ${whereDr}
     `;
-    const countRes = await db.query(query1, yardParams);
+    const countRes = await db.query(query1, drParams);
 
     const activeDevices = countRes.rows[0]?.active_devices || 0;
     const offlineDevices = countRes.rows[0]?.offline_devices || 0;
@@ -59,11 +100,13 @@ const getDashboardSummary = async (req, res) => {
     let query2 = `
       SELECT COUNT(*)::int AS count 
       FROM shunting_sessions ss
+      LEFT JOIN yard_lines yl ON ss.line_id = yl.id
+      LEFT JOIN yards y ON ss.yard_id = y.id
       WHERE DATE(COALESCE(ss.start_time, ss.session_start, ss.created_at)) = CURRENT_DATE
         AND NOT (ss.final_distance_cm IS NULL AND (ss.distance_trajectory IS NULL OR ss.distance_trajectory = '[]'::jsonb))
         ${andSs}
     `;
-    const sessionsRes = await db.query(query2, yardParams);
+    const sessionsRes = await db.query(query2, ssParams);
     const totalSessionsToday = sessionsRes.rows[0]?.count || 0;
 
     // 3. Critical Alerts from real alerts_logs in the last 24 hours
@@ -91,21 +134,25 @@ const getDashboardSummary = async (req, res) => {
     const txDeviceRes = await db.query(`
       SELECT device_code, yard_id, assigned_line_id 
       FROM devices 
-      WHERE device_type = 'Dead-End' OR device_code ILIKE 'TX%' OR device_code ILIKE 'DE%'
+      WHERE device_type = 'Dead End Device' OR device_type = 'Dead-End' OR device_code ILIKE 'TX%' OR device_code ILIKE 'DE%'
       ORDER BY created_at ASC
     `);
-    const defaultTransmitter = txDeviceRes.rows.length > 0 ? txDeviceRes.rows[0].device_code : 'TX-01';
+    const defaultTransmitter = txDeviceRes.rows.length > 0 ? txDeviceRes.rows[0].device_code : 'DE-01';
 
     let ssQuery = `
       SELECT 
         ss.id,
-        COALESCE(ss.ld_code, ss.rx_device_id, 'RX-01') as ld_device,
-        COALESCE(ss.de_code, ss.tx_device_id, 'TX-01') as de_device,
+        COALESCE(ss.ld_code, ss.rx_device_id, 'LD-01') as ld_device,
+        COALESCE(ss.de_code, ss.tx_device_id, 'DE-01') as de_device,
         COALESCE(ss.start_time, ss.session_start, ss.created_at) as start_time,
         COALESCE(yl.line_name, 'Main Shunt Line') as line_name,
         COALESCE(y.yard_name, 'North Yard') as yard_name,
         ss.final_distance_cm,
-        ss.updated_at
+        ss.updated_at,
+        yl.has_lc_gate,
+        yl.lc_gate_number,
+        yl.lc_gate_status,
+        yl.lc_gate_distance
       FROM shunting_sessions ss
       LEFT JOIN yard_lines yl ON ss.line_id = yl.id
       LEFT JOIN yards y ON ss.yard_id = y.id
@@ -115,7 +162,7 @@ const getDashboardSummary = async (req, res) => {
       ORDER BY ss.updated_at DESC
       LIMIT 10
     `;
-    const liveShuntingRes = await db.query(ssQuery, yardParams);
+    const liveShuntingRes = await db.query(ssQuery, ssParams);
 
     const liveSessions = [];
     const seenLdDevices = new Set();
@@ -131,6 +178,7 @@ const getDashboardSummary = async (req, res) => {
       const memPkt = awsIotBridge.getLatestTelemetryForDevices([session.ld_device, deDeviceName]);
 
       let realDistance = '--m';
+      let realSpeed = '0.0 km/h';
       let isClosing = false;
       let exactLocation = session.yard_name;
       let pitLane = session.line_name;
@@ -139,13 +187,16 @@ const getDashboardSummary = async (req, res) => {
         const meters = (memPkt.distance_cm / 100).toFixed(1);
         realDistance = `${meters}m`;
         isClosing = (memPkt.distance_cm / 100) < 5.0;
+        if (memPkt.speed_kmh != null) {
+          realSpeed = `${Number(memPkt.speed_kmh).toFixed(1)} km/h`;
+        }
       } else if (session.final_distance_cm != null) {
         const meters = (session.final_distance_cm / 100).toFixed(1);
         realDistance = `${meters}m`;
         isClosing = (session.final_distance_cm / 100) < 5.0;
       } else {
         const telRes = await db.query(`
-          SELECT payload, distance_cm FROM device_telemetry
+          SELECT payload, distance_cm, speed_kmh FROM device_telemetry
           WHERE device_id = $1 OR device_id = $2
           ORDER BY recorded_at DESC LIMIT 1
         `, [deDeviceName, session.ld_device]);
@@ -159,6 +210,10 @@ const getDashboardSummary = async (req, res) => {
             realDistance = `${meters}m`;
             isClosing = (distVal / 100) < 5.0;
           }
+          const spd = row.speed_kmh ?? payload.speed_kmh ?? payload.speed;
+          if (spd != null) {
+            realSpeed = `${Number(spd).toFixed(1)} km/h`;
+          }
         }
       }
 
@@ -169,22 +224,28 @@ const getDashboardSummary = async (req, res) => {
         ldDevice: session.ld_device,
         deDevice: deDeviceName,
         distance: realDistance,
-        isClosing: isClosing
+        speed: realSpeed,
+        isClosing: isClosing,
+        hasLcGate: session.has_lc_gate || false,
+        lcGateNumber: session.lc_gate_number,
+        lcGateStatus: session.lc_gate_status,
+        lcGateDistance: session.lc_gate_distance
       });
     }
 
     // 5. Also check for raw active telemetry streams in last 60 seconds (hardware auto-detect)
     if (liveSessions.length === 0) {
       let queryRaw = `
-        SELECT DISTINCT ON (dt.device_id) dt.device_id, dt.topic, dt.payload, dt.distance_cm, dt.recorded_at
+        SELECT DISTINCT ON (dt.device_id) dt.device_id, dt.topic, dt.payload, dt.distance_cm, dt.speed_kmh, dt.recorded_at
         FROM device_telemetry dt
         LEFT JOIN device_registry dr ON dt.device_id = dr.device_id
         LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
+        LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
         WHERE dt.recorded_at >= (NOW() - INTERVAL '60 SECONDS')
         ${andDr}
         ORDER BY dt.device_id, dt.recorded_at DESC
       `;
-      const activeRawTel = await db.query(queryRaw, yardParams);
+      const activeRawTel = await db.query(queryRaw, drParams);
 
       for (const row of activeRawTel.rows) {
         const devId = row.device_id;
@@ -211,6 +272,9 @@ const getDashboardSummary = async (req, res) => {
           isClosing = (distVal / 100) < 5.0;
         }
 
+        const spd = row.speed_kmh ?? payload.speed_kmh ?? payload.speed;
+        let realSpeed = spd != null ? `${Number(spd).toFixed(1)} km/h` : '0.0 km/h';
+
         liveSessions.push({
           id: `live_${rxId}_${txId}`,
           yard: 'North Yard',
@@ -218,7 +282,9 @@ const getDashboardSummary = async (req, res) => {
           ldDevice: rxId,
           deDevice: txId,
           distance: realDistance,
-          isClosing: isClosing
+          speed: realSpeed,
+          isClosing: isClosing,
+          hasLcGate: false
         });
       }
     }

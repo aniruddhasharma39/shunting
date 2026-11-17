@@ -171,7 +171,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(ctx).showSnackBar(
       const SnackBar(
-        content: Text('MQTT JSON Payload copied to clipboard!'),
+        content: Text('Telemetry Payload copied to clipboard!'),
         duration: Duration(seconds: 2),
         backgroundColor: Color(0xFF0F172A),
         behavior: SnackBarBehavior.floating,
@@ -199,7 +199,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Live MQTT Stream: $_targetDeviceId',
+              'Live Stream: $_targetDeviceId',
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
             ),
             Text(
@@ -315,7 +315,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
                 final isPayloadExpanded = _expandedPayloadIds.contains(logId);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _buildMqttMessageCard(log, logId, isPayloadExpanded),
+                  child: _buildTelemetryMessageCard(log, logId, isPayloadExpanded),
                 );
               }),
           ],
@@ -526,7 +526,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
     );
   }
 
-  Widget _buildMqttMessageCard(Map<String, dynamic> log, String logId, bool isPayloadExpanded) {
+  Widget _buildTelemetryMessageCard(Map<String, dynamic> log, String logId, bool isPayloadExpanded) {
     final deviceId = log['device_id']?.toString() ?? _targetDeviceId;
     final topic = log['topic']?.toString() ?? _activeTopicSubscription;
     final recordedAt = log['recorded_at'];
@@ -558,6 +558,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
     final battery = diag['battery_pct'] ?? payloadMap['battery_pct'] ?? log['battery_level'];
     final rssi = diag['gsm_rssi'] ?? payloadMap['gsm_rssi'] ?? log['signal_rssi'];
     final distanceCm = readings['distance_cm'] ?? payloadMap['distance_cm'] ?? log['distance_cm'];
+    final speedKmh = readings['speed_kmh'] ?? payloadMap['speed_kmh'] ?? payloadMap['speed'] ?? log['speed_kmh'];
     final uptime = payloadMap['uptime_s'];
     final linkState = diag['link_state'] ?? payloadMap['link_state'];
     final status = diag['status'] ?? payloadMap['status'] ?? 'ONLINE';
@@ -683,6 +684,12 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
                     label: 'Distance: ${distanceCm}cm (${_toMeters(distanceCm)}m)',
                     color: const Color(0xFFE11D48),
                   ),
+                if (speedKmh != null)
+                  _buildMetricPill(
+                    icon: Icons.speed,
+                    label: 'Speed: ${speedKmh} km/h (Δd/Δt)',
+                    color: const Color(0xFF8B5CF6),
+                  ),
                 if (rssi != null)
                   _buildMetricPill(
                     icon: Icons.cell_tower,
@@ -740,7 +747,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
                             Icon(Icons.data_object, size: 12, color: Color(0xFFFF9900)),
                             SizedBox(width: 4),
                             Text(
-                              'MQTT JSON PAYLOAD',
+                              'TELEMETRY PAYLOAD',
                               style: TextStyle(color: Colors.white70, fontSize: 9.5, fontWeight: FontWeight.bold),
                             ),
                           ],

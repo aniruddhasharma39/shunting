@@ -5,22 +5,24 @@ const db = require('../config/db');
 // @access  Super Admin
 const createYard = async (req, res) => {
   try {
-    const { yard_name, location } = req.body;
-    if (!yard_name) {
+    const { yard_name, zone, division, location } = req.body;
+    if (!yard_name || !yard_name.trim()) {
       return res.status(400).json({ message: 'Yard name is required' });
     }
+    if (!zone || !zone.trim()) {
+      return res.status(400).json({ message: 'Zone is required. Please select a Zone.' });
+    }
+    if (!division || !division.trim()) {
+      return res.status(400).json({ message: 'Division is required. Please select a Division.' });
+    }
 
-    const yard_code = 'YRD-' + Math.floor(Math.random() * 10000);
-    
-    // Removed role-based yard zone/division automatic assignment per user request
+    const yard_code = 'YRD-' + Math.floor(1000 + Math.random() * 9000);
+    const loc = location || `${division.trim()}, ${zone.trim()}`;
 
     const newYard = await db.query(
       'INSERT INTO yards (yard_code, yard_name, station, division, zone, yard_type, status) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
-      [yard_code, yard_name, location || 'Unknown', 'N/A', 'N/A', 'Mixed', 'Active']
+      [yard_code, yard_name.trim(), loc, division.trim(), zone.trim(), 'Mixed', 'Active']
     );
-
-    // If a zone or division admin creates it, let's automatically assign them to it as well, or just let them see it based on the zone filter.
-    // The getYards filter uses y.zone for zone_admin, so they will see it automatically.
 
     res.status(201).json(newYard.rows[0]);
   } catch (error) {
@@ -41,7 +43,24 @@ const getYards = async (req, res) => {
     let yardParams = [];
     const user = req.user;
 
-    // Removed role-based filtering per user request to show all yards
+    // Role-based geographic access control (RBAC):
+    // Super admins see all yards; zone/division/yard admins only see their assigned scope.
+    if (user && user.role !== 'super_admin') {
+      if (user.role === 'zone_admin' && user.assignedZones && user.assignedZones.length > 0) {
+        yardParams.push(user.assignedZones);
+        yardConditions.push(`y.zone = ANY($${yardParams.length})`);
+      } else if (user.role === 'division_admin' && user.assignedDivisions && user.assignedDivisions.length > 0) {
+        yardParams.push(user.assignedDivisions);
+        yardConditions.push(`y.division = ANY($${yardParams.length})`);
+      } else if (['yard_admin', 'supervisor', 'shunter'].includes(user.role)) {
+        if (user.assignedYardIds && user.assignedYardIds.length > 0) {
+          yardParams.push(user.assignedYardIds);
+          yardConditions.push(`y.id = ANY($${yardParams.length})`);
+        } else {
+          yardConditions.push('1=0');
+        }
+      }
+    }
 
     let yardWhere = yardConditions.length > 0 ? 'WHERE ' + yardConditions.join(' AND ') : '';
     
@@ -80,15 +99,37 @@ const getYards = async (req, res) => {
 const addYardLine = async (req, res) => {
   try {
     const { yardId } = req.params;
-    const { line_code, line_name, line_type } = req.body;
+    const { line_code, line_name, line_type, has_lc_gate, lc_gate_number, lc_gate_status, lc_gate_distance } = req.body;
 
-    if (!line_code || !line_name || !line_type) {
-      return res.status(400).json({ message: 'Line code, name, and type are required' });
+    if (!line_name || !line_name.trim()) {
+      return res.status(400).json({ message: 'Line name is required' });
     }
+    const selectedLineType = line_type || 'Pit Line';
+    const effectiveCode = line_code || `${selectedLineType.split(' ')[0].toUpperCase()}-${Math.floor(10 + Math.random() * 90)}`;
+    const deadEndName = `${line_name.trim()} Dead End`;
+
+    const hasLc = Boolean(has_lc_gate);
+    const lcNum = hasLc ? (lc_gate_number ? String(lc_gate_number).trim() : 'LC Gate') : null;
+    const lcStatus = hasLc ? (lc_gate_status || 'CLOSED_INTERLOCKED') : null;
+    const lcDist = hasLc && lc_gate_distance ? parseFloat(lc_gate_distance) : null;
 
     const newLine = await db.query(
-      'INSERT INTO yard_lines (yard_id, line_number, line_name, line_type, status) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [yardId, line_code, line_name, line_type, 'Active']
+      `INSERT INTO yard_lines (
+        yard_id, line_number, line_name, dead_end_name, line_type, status,
+        has_lc_gate, lc_gate_number, lc_gate_status, lc_gate_distance
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [
+        yardId,
+        effectiveCode,
+        line_name.trim(),
+        deadEndName,
+        selectedLineType,
+        'Active',
+        hasLc,
+        lcNum,
+        lcStatus,
+        lcDist
+      ]
     );
 
     res.status(201).json(newLine.rows[0]);
@@ -159,10 +200,31 @@ const deleteYard = async (req, res) => {
   try {
     const { yardId } = req.params;
 
-    // Check if any devices are assigned to this yard
-    const devicesResult = await db.query('SELECT COUNT(*) FROM devices WHERE yard_id = $1', [yardId]);
-    if (parseInt(devicesResult.rows[0].count) > 0) {
-      return res.status(400).json({ message: 'Cannot delete yard because there are devices assigned to it.' });
+    // Check if any devices are assigned to this yard or any of its lines in devices or device_registry
+    const devRegRes = await db.query(
+      'SELECT COUNT(*) FROM device_registry WHERE yard_id = $1 OR assigned_line_id IN (SELECT id FROM yard_lines WHERE yard_id = $1)',
+      [yardId]
+    );
+    const devRes = await db.query(
+      'SELECT COUNT(*) FROM devices WHERE yard_id = $1 OR assigned_line_id IN (SELECT id FROM yard_lines WHERE yard_id = $1)',
+      [yardId]
+    );
+
+    if (parseInt(devRegRes.rows[0].count) > 0 || parseInt(devRes.rows[0].count) > 0) {
+      return res.status(400).json({
+        message: 'Cannot delete yard: Devices are currently assigned to this yard or its lines. Please unassign all devices first in the Admin Console to prevent orphaned hardware.'
+      });
+    }
+
+    // Check active live sessions
+    const sessionRes = await db.query(
+      "SELECT COUNT(*) FROM shunting_sessions WHERE yard_id = $1 AND (status = 'LIVE' OR session_status = 'LIVE')",
+      [yardId]
+    );
+    if (parseInt(sessionRes.rows[0].count) > 0) {
+      return res.status(400).json({
+        message: 'Cannot delete yard: Live shunting operations are currently in progress in this yard.'
+      });
     }
 
     // Begin transaction to ensure atomic deletion
@@ -198,10 +260,24 @@ const deleteYardLine = async (req, res) => {
   try {
     const { lineId } = req.params;
 
-    // Check if any devices are assigned to this line
-    const devicesResult = await db.query('SELECT COUNT(*) FROM device_registry WHERE assigned_line_id = $1', [lineId]);
-    if (parseInt(devicesResult.rows[0].count) > 0) {
-      return res.status(400).json({ message: 'Cannot delete line because there are devices assigned to it.' });
+    // Check if any devices are assigned to this line in devices or device_registry
+    const devRegRes = await db.query('SELECT COUNT(*) FROM device_registry WHERE assigned_line_id = $1', [lineId]);
+    const devRes = await db.query('SELECT COUNT(*) FROM devices WHERE assigned_line_id = $1', [lineId]);
+    if (parseInt(devRegRes.rows[0].count) > 0 || parseInt(devRes.rows[0].count) > 0) {
+      return res.status(400).json({
+        message: 'Cannot delete line: Devices are currently assigned to it. Please unassign all devices first to prevent orphaned hardware.'
+      });
+    }
+
+    // Also check if any active shunting sessions are on this line
+    const sessionRes = await db.query(
+      "SELECT COUNT(*) FROM shunting_sessions WHERE line_id = $1 AND (status = 'LIVE' OR session_status = 'LIVE')",
+      [lineId]
+    );
+    if (parseInt(sessionRes.rows[0].count) > 0) {
+      return res.status(400).json({
+        message: 'Cannot delete line: Active live shunting sessions are currently in progress on this line.'
+      });
     }
 
     await db.query('DELETE FROM yard_lines WHERE id = $1', [lineId]);
