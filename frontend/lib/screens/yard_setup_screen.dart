@@ -19,15 +19,11 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
   static const List<String> _railwayLineTypes = [
     'Pit Line',
     'Stabling Line',
-    'Sick Line',
-    'Main Line',
-    'Loop Line',
+    'Shunting Neck',
     'Washing Line',
-    'Level Crossing (LC) Gate Line',
-    'Reception Line',
-    'Departure Line',
-    'Engine Escape Line',
-    'Shunting / Siding Line',
+    'Sick Line',
+    'Loop Line',
+    'Main Line',
   ];
 
   static IconData _getLineTypeIcon(String lineType) {
@@ -44,8 +40,6 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
         return Icons.build_circle_outlined;
       case 'Washing Line':
         return Icons.local_car_wash_outlined;
-      case 'Level Crossing (LC) Gate Line':
-        return Icons.shield_outlined;
       default:
         return Icons.alt_route;
     }
@@ -694,7 +688,7 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                         ),
 
                         const SizedBox(height: 16),
-                        // 3. Station
+                        // 3. Station (From DB + Add Station Manually)
                         const Row(
                           children: [
                             Icon(Icons.train_outlined, size: 16, color: AppTheme.primaryColor),
@@ -703,14 +697,93 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        TextField(
-                          controller: stationController,
-                          decoration: InputDecoration(
-                            hintText: 'e.g. Khatipura, Jaipur, Ghorpadi',
-                            filled: true,
-                            fillColor: AppTheme.backgroundColor,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.borderColor)),
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final dbStations = _yards
+                                .where((y) =>
+                                    y['zone']?.toString() == selectedZone &&
+                                    y['division']?.toString() == selectedDivision &&
+                                    y['station'] != null &&
+                                    y['station'].toString().trim().isNotEmpty)
+                                .map((y) => y['station'].toString().trim())
+                                .toSet()
+                                .toList()
+                              ..sort();
+
+                            final currentDropdownValue = (stationController.text == '__MANUAL__')
+                                ? '__MANUAL__'
+                                : (dbStations.contains(stationController.text) ? stationController.text : null);
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  decoration: BoxDecoration(
+                                    color: selectedDivision == null ? Colors.grey.shade100 : AppTheme.backgroundColor,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: AppTheme.borderColor),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      isExpanded: true,
+                                      value: currentDropdownValue,
+                                      hint: Text(selectedDivision == null ? 'Select Division First' : 'Select Station'),
+                                      items: [
+                                        ...dbStations.map((s) => DropdownMenuItem(
+                                          value: s,
+                                          child: Text(s, overflow: TextOverflow.ellipsis),
+                                        )),
+                                        const DropdownMenuItem(
+                                          value: '__MANUAL__',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.add_circle_outline, size: 16, color: Colors.blueAccent),
+                                              SizedBox(width: 8),
+                                              Text('Add Station Manually', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.w600)),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: selectedDivision == null
+                                          ? null
+                                          : (val) {
+                                              setModalState(() {
+                                                if (val == '__MANUAL__') {
+                                                  stationController.text = '__MANUAL__';
+                                                } else if (val != null) {
+                                                  stationController.text = val;
+                                                }
+                                              });
+                                            },
+                                    ),
+                                  ),
+                                ),
+                                if (stationController.text == '__MANUAL__' || (selectedDivision != null && !dbStations.contains(stationController.text) && stationController.text.isNotEmpty)) ...[
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    onChanged: (_) {},
+                                    controller: TextEditingController.fromValue(
+                                      TextEditingValue(
+                                        text: stationController.text == '__MANUAL__' ? '' : stationController.text,
+                                        selection: TextSelection.collapsed(
+                                          offset: stationController.text == '__MANUAL__' ? 0 : stationController.text.length,
+                                        ),
+                                      ),
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: 'Enter new station name (e.g. Khatipura)',
+                                      filled: true,
+                                      fillColor: AppTheme.backgroundColor,
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.borderColor)),
+                                    ),
+                                    onSubmitted: (val) => stationController.text = val.trim(),
+                                    onTapOutside: (_) {},
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
                         ),
 
                         const SizedBox(height: 16),
@@ -873,9 +946,6 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                                 if (val != null) {
                                   setModalState(() {
                                     selectedLineType = val;
-                                    if (val == 'Level Crossing (LC) Gate Line') {
-                                      hasLcGate = true;
-                                    }
                                   });
                                 }
                               },
@@ -903,129 +973,6 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                           ),
                         ),
 
-                        const SizedBox(height: 20),
-                        // 3. Level Crossing (LC) Gate Configuration
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: hasLcGate 
-                                ? const Color(0xFF10B981).withValues(alpha: 0.05) 
-                                : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: hasLcGate ? const Color(0xFF10B981) : AppTheme.borderColor,
-                              width: hasLcGate ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.shield,
-                                        size: 18,
-                                        color: hasLcGate ? const Color(0xFF047857) : AppTheme.subtitleColor,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Level Crossing (LC) Gate',
-                                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textColor),
-                                          ),
-                                          Text(
-                                            'Interlock safety & proximity protection',
-                                            style: TextStyle(fontSize: 10.5, color: AppTheme.subtitleColor),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                  Switch(
-                                    value: hasLcGate,
-                                    activeColor: const Color(0xFF10B981),
-                                    onChanged: (val) {
-                                      setModalState(() {
-                                        hasLcGate = val;
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                              if (hasLcGate) ...[
-                                const Divider(height: 20),
-                                const Text('LC Gate Number / ID *', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                                const SizedBox(height: 6),
-                                TextField(
-                                  controller: lcGateNumberController,
-                                  decoration: InputDecoration(
-                                    hintText: 'e.g. LC-14 (Special Class), Gate 22',
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppTheme.borderColor)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                const Text('Interlocking & Gate Status *', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                                const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: AppTheme.borderColor),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      isExpanded: true,
-                                      value: lcGateStatus,
-                                      items: const [
-                                        DropdownMenuItem(
-                                          value: 'CLOSED_INTERLOCKED',
-                                          child: Text('Closed & Interlocked (Safe for Shunting)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF047857))),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: 'OPEN_CAUTION',
-                                          child: Text('Open (Shunting Caution Required)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFB45309))),
-                                        ),
-                                        DropdownMenuItem(
-                                          value: 'NON_INTERLOCKED',
-                                          child: Text('Non-Interlocked (Manual Manning Required)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blueGrey)),
-                                        ),
-                                      ],
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setModalState(() => lcGateStatus = val);
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                const Text('Chainage / Distance to Gate (meters)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
-                                const SizedBox(height: 6),
-                                TextField(
-                                  controller: lcGateDistanceController,
-                                  keyboardType: TextInputType.number,
-                                  decoration: InputDecoration(
-                                    hintText: 'e.g. 150 (distance from dead-end in meters)',
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppTheme.borderColor)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-
                         const SizedBox(height: 28),
                         SizedBox(
                           width: double.infinity,
@@ -1035,21 +982,15 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Line name is required')));
                                 return;
                               }
-                              if (hasLcGate && lcGateNumberController.text.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('LC Gate Number is required when LC Gate is enabled')));
-                                return;
-                              }
                               setModalState(() => isSubmitting = true);
                               final result = await ApiService.addYardLine(
                                 yardId: yardId,
                                 lineName: nameController.text.trim(),
                                 lineType: selectedLineType,
-                                hasLcGate: hasLcGate,
-                                lcGateNumber: hasLcGate ? lcGateNumberController.text.trim() : null,
-                                lcGateStatus: hasLcGate ? lcGateStatus : 'CLOSED_INTERLOCKED',
-                                lcGateDistance: hasLcGate && lcGateDistanceController.text.trim().isNotEmpty
-                                    ? double.tryParse(lcGateDistanceController.text.trim())
-                                    : null,
+                                hasLcGate: false,
+                                lcGateNumber: null,
+                                lcGateStatus: 'CLOSED_INTERLOCKED',
+                                lcGateDistance: null,
                               );
                               if (mounted) {
                                 if (result['success']) {
