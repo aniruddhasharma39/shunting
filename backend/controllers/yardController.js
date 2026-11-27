@@ -291,9 +291,73 @@ const deleteYardLine = async (req, res) => {
   }
 };
 
+// @desc    Public Zone -> Division -> Station -> Yard hierarchy for registration
+// @route   GET /api/yards/public-hierarchy
+// @access  Public
+const getPublicHierarchy = async (req, res) => {
+  try {
+    const yardsRes = await db.query(`
+      SELECT id, yard_name, yard_code, zone, division, station
+      FROM yards
+      WHERE status = 'Active'
+      ORDER BY zone ASC NULLS LAST, division ASC NULLS LAST, station ASC NULLS LAST, yard_name ASC
+    `);
+
+    const zoneAdminsRes = await db.query(`SELECT DISTINCT zone_name FROM user_zone_assignments WHERE zone_name IS NOT NULL`);
+    const divAdminsRes = await db.query(`SELECT DISTINCT division_name FROM user_division_assignments WHERE division_name IS NOT NULL`);
+
+    const zoneMap = new Map();
+    const ensureZone = (zName) => {
+      const key = (zName || '').trim();
+      if (!key) return null;
+      if (!zoneMap.has(key)) zoneMap.set(key, { zone: key, divisions: new Map() });
+      return zoneMap.get(key);
+    };
+
+    for (const r of zoneAdminsRes.rows) {
+      ensureZone(r.zone_name);
+    }
+
+    for (const y of yardsRes.rows) {
+      const zObj = ensureZone(y.zone || 'Unassigned Zone');
+      const divName = (y.division || 'Unassigned Division').trim();
+      if (!zObj.divisions.has(divName)) {
+        zObj.divisions.set(divName, { division: divName, stations: new Map() });
+      }
+      const dObj = zObj.divisions.get(divName);
+      const stName = (y.station || 'General').trim();
+      if (!dObj.stations.has(stName)) {
+        dObj.stations.set(stName, { station: stName, yards: [] });
+      }
+      dObj.stations.get(stName).yards.push({
+        id: y.id,
+        yard_name: y.yard_name,
+        yard_code: y.yard_code,
+      });
+    }
+
+    const zones = Array.from(zoneMap.values()).map((z) => ({
+      zone: z.zone,
+      divisions: Array.from(z.divisions.values()).map((d) => ({
+        division: d.division,
+        stations: Array.from(d.stations.values()),
+      })),
+    }));
+
+    res.json({
+      zones,
+      extraDivisions: divAdminsRes.rows.map((r) => r.division_name).filter(Boolean),
+    });
+  } catch (error) {
+    console.error('Error in getPublicHierarchy:', error);
+    res.status(500).json({ message: 'Server error fetching location hierarchy' });
+  }
+};
+
 module.exports = {
   createYard,
   getYards,
+  getPublicHierarchy,
   addYardLine,
   getYardLines,
   assignYardToUser,

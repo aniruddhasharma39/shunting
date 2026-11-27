@@ -242,6 +242,7 @@ const getDashboardSummary = async (req, res) => {
         LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
         LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
         WHERE dt.recorded_at >= (NOW() - INTERVAL '60 SECONDS')
+          AND (dt.topic LIKE '%/telemetry' OR dt.payload ? 'readings')
         ${andDr}
         ORDER BY dt.device_id, dt.recorded_at DESC
       `;

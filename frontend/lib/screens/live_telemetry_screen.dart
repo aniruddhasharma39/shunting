@@ -33,7 +33,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
   final Set<String> _expandedPayloadIds = {};
 
   String _targetDeviceId = 'TX-01';
-  String _activeTopicSubscription = 'devices/TX-01/telemetry';
+  String _activeTopicSubscription = '#';
 
   @override
   void initState() {
@@ -47,7 +47,7 @@ class _LiveTelemetryScreenState extends State<LiveTelemetryScreen> {
     if (widget.initialTopic != null && widget.initialTopic!.isNotEmpty) {
       _activeTopicSubscription = widget.initialTopic!;
     } else {
-      _activeTopicSubscription = 'devices/$_targetDeviceId/telemetry';
+      _activeTopicSubscription = '#';
     }
 
     _fetchLiveTelemetry();

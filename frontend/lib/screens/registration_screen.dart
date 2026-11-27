@@ -15,13 +15,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _fullNameController = TextEditingController();
   final _employeeIdController = TextEditingController();
   final _emailController = TextEditingController();
+  final _mobileController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   
   // Assignment selections
   String? _selectedZone;
   String? _selectedDivision;
-  String? _selectedParentZone; // For Division Admin
+  String? _selectedStation;
   String? _selectedYard;
   
   bool _obscurePassword = true;
@@ -29,9 +30,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   bool _isFetchingData = false;
   String? _selectedDesignation;
 
-  List<String> _availableZones = [];
-  List<String> _availableDivisions = [];
-  List<Map<String, dynamic>> _availableYards = [];
+  List<Map<String, dynamic>> _hierarchyZones = [];
 
   List<String> get _designations {
     final role = UserSession().role;
@@ -67,30 +66,68 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   Future<void> _fetchAssignmentData() async {
     setState(() => _isFetchingData = true);
     try {
-      final zones = await ApiService.fetchZones();
-      final divisions = await ApiService.fetchDivisions();
-      final yardsRes = await ApiService.fetchYards();
+      final res = await ApiService.fetchPublicHierarchy();
       if (!mounted) return;
-      setState(() {
-        if (UserSession().role == 'zone_admin') {
-          _availableZones = UserSession().assignedZones;
+      if (res['success'] == true) {
+        final rawZones = List<Map<String, dynamic>>.from(
+          (res['data']['zones'] ?? []).map((z) => Map<String, dynamic>.from(z)),
+        );
+        if (UserSession().role == 'zone_admin' && UserSession().assignedZones.isNotEmpty) {
+          _hierarchyZones = rawZones.where((z) => UserSession().assignedZones.contains(z['zone'])).toList();
         } else {
-          _availableZones = zones;
+          _hierarchyZones = rawZones;
         }
-        _availableDivisions = divisions;
-        if (yardsRes['success']) {
-          final allYards = List<Map<String, dynamic>>.from(yardsRes['data'] ?? []);
-          if (UserSession().isShuntingSupervisor) {
-            final myYardIds = UserSession().assignedYards.map((y) => y['id'].toString()).toSet();
-            _availableYards = allYards.where((y) => myYardIds.contains(y['id'].toString())).toList();
-          } else {
-            _availableYards = allYards;
-          }
-        }
-      });
+      }
     } finally {
       if (mounted) setState(() => _isFetchingData = false);
     }
+  }
+
+  List<String> get _zoneNames =>
+      _hierarchyZones.map((z) => z['zone'].toString()).toList();
+
+  List<Map<String, dynamic>> get _divisionsForSelectedZone {
+    if (_selectedZone == null) return [];
+    final z = _hierarchyZones.firstWhere(
+      (z) => z['zone'] == _selectedZone,
+      orElse: () => {},
+    );
+    return List<Map<String, dynamic>>.from(
+      (z['divisions'] ?? []).map((d) => Map<String, dynamic>.from(d)),
+    );
+  }
+
+  List<String> get _divisionNames =>
+      _divisionsForSelectedZone.map((d) => d['division'].toString()).toList();
+
+  List<Map<String, dynamic>> get _stationsForSelectedDivision {
+    if (_selectedDivision == null) return [];
+    final d = _divisionsForSelectedZone.firstWhere(
+      (d) => d['division'] == _selectedDivision,
+      orElse: () => {},
+    );
+    return List<Map<String, dynamic>>.from(
+      (d['stations'] ?? []).map((s) => Map<String, dynamic>.from(s)),
+    );
+  }
+
+  List<String> get _stationNames =>
+      _stationsForSelectedDivision.map((s) => s['station'].toString()).toList();
+
+  List<Map<String, dynamic>> get _yardsForSelectedStation {
+    if (_selectedStation == null) return [];
+    final s = _stationsForSelectedDivision.firstWhere(
+      (s) => s['station'] == _selectedStation,
+      orElse: () => {},
+    );
+    final allYards = List<Map<String, dynamic>>.from(
+      (s['yards'] ?? []).map((y) => Map<String, dynamic>.from(y)),
+    );
+    if (UserSession().isShuntingSupervisor && UserSession().assignedYards.isNotEmpty) {
+      final myYardIds = UserSession().assignedYards.map((y) => y['id'].toString()).toSet();
+      return allYards.where((y) => myYardIds.contains(y['id'].toString())).toList();
+    }
+    return allYards;
   }
 
   @override
@@ -98,6 +135,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _fullNameController.dispose();
     _employeeIdController.dispose();
     _emailController.dispose();
+    _mobileController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -107,11 +145,17 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final fullName = _fullNameController.text.trim();
     final employeeId = _employeeIdController.text.trim();
     final email = _emailController.text.trim();
+    final mobileNumber = _mobileController.text.trim();
     final password = _passwordController.text;
     final confirmPassword = _confirmPasswordController.text;
 
-    if (fullName.isEmpty || employeeId.isEmpty || email.isEmpty || password.isEmpty || _selectedDesignation == null) {
+    if (fullName.isEmpty || employeeId.isEmpty || email.isEmpty || mobileNumber.isEmpty || password.isEmpty || _selectedDesignation == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill in all required fields')));
+      return;
+    }
+
+    if (mobileNumber.replaceAll(RegExp(r'\D'), '').length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a valid 10-digit mobile number')));
       return;
     }
 
@@ -131,7 +175,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (_selectedZone != null) assignedZones = [_selectedZone!];
     } else if (_selectedDesignation == 'Division Administrator') {
       if (_selectedDivision != null) assignedDivisions = [_selectedDivision!];
-      if (_selectedParentZone != null) parentZone = _selectedParentZone;
+      if (_selectedZone != null) parentZone = _selectedZone;
     } else if (['Yard Administrator', 'Shunting Supervisor', 'Shunter'].contains(_selectedDesignation)) {
       if (_selectedYard != null) assignedYards = [_selectedYard!];
     }
@@ -140,6 +184,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       fullName: fullName,
       employeeId: employeeId,
       email: email,
+      mobileNumber: mobileNumber,
       designation: _selectedDesignation!,
       password: password,
       isAdminCreatingUser: widget.isAdminCreatingUser,
@@ -223,6 +268,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   _buildLabel('Email Address'),
                   TextField(controller: _emailController, decoration: const InputDecoration(hintText: 'name@railway.gov')),
                   const SizedBox(height: 16),
+
+                  _buildLabel('Mobile Number'),
+                  TextField(
+                    controller: _mobileController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(hintText: '9876543210'),
+                  ),
+                  const SizedBox(height: 16),
                   
                   _buildLabel('Designation'),
                   DropdownButtonFormField<String>(
@@ -232,76 +285,85 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     items: _designations.map((String value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
                     onChanged: (newValue) => setState(() {
                       _selectedDesignation = newValue;
-                      // Reset selections on change
                       _selectedZone = null;
                       _selectedDivision = null;
+                      _selectedStation = null;
                       _selectedYard = null;
-                      _selectedParentZone = null;
                     }),
                   ),
                   const SizedBox(height: 16),
                   
-                  // Dynamic Assignment Fields
-                  if (_selectedDesignation == 'Zone Administrator') ...[
-                    _buildLabel('Assigned Zone (Select existing or type new)'),
-                    Autocomplete<String>(
-                      optionsBuilder: (TextEditingValue textEditingValue) {
-                        if (textEditingValue.text.isEmpty) return _availableZones;
-                        return _availableZones.where((String option) {
-                          return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
-                        });
-                      },
-                      onSelected: (String selection) => setState(() => _selectedZone = selection),
-                      fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
-                        // Keep track of what they type manually even if not in list
-                        controller.addListener(() { _selectedZone = controller.text; });
-                        return TextField(
-                          controller: controller,
-                          focusNode: focusNode,
-                          decoration: const InputDecoration(hintText: 'e.g. North Western Railway (NWR)'),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  
-                  if (_selectedDesignation == 'Division Administrator') ...[
-                    _buildLabel('Under Zone (Select Parent)'),
+                  // Dynamic Cascading Location Fields: Zone -> Division -> Station -> Yard
+                  if (_selectedDesignation != null) ...[
+                    _buildLabel('Zone'),
                     DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(hintText: 'Select parent zone'),
-                      value: _selectedParentZone,
-                      items: _availableZones.map((String value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
-                      onChanged: (newValue) => setState(() => _selectedParentZone = newValue),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildLabel('Assigned Division (Select existing or type new)'),
-                    Autocomplete<String>(
-                      optionsBuilder: (TextEditingValue textEditingValue) {
-                        if (textEditingValue.text.isEmpty) return _availableDivisions;
-                        return _availableDivisions.where((String option) {
-                          return option.toLowerCase().contains(textEditingValue.text.toLowerCase());
-                        });
-                      },
-                      onSelected: (String selection) => setState(() => _selectedDivision = selection),
-                      fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
-                        controller.addListener(() { _selectedDivision = controller.text; });
-                        return TextField(
-                          controller: controller,
-                          focusNode: focusNode,
-                          decoration: const InputDecoration(hintText: 'e.g. Jaipur Division'),
-                        );
-                      },
+                      decoration: const InputDecoration(hintText: 'Select Zone'),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      value: _zoneNames.contains(_selectedZone) ? _selectedZone : null,
+                      items: _zoneNames.map((z) => DropdownMenuItem(value: z, child: Text(z))).toList(),
+                      onChanged: (val) => setState(() {
+                        _selectedZone = val;
+                        _selectedDivision = null;
+                        _selectedStation = null;
+                        _selectedYard = null;
+                      }),
                     ),
                     const SizedBox(height: 16),
                   ],
-                  
+
+                  if (_selectedDesignation == 'Division Administrator' ||
+                      ['Yard Administrator', 'Shunting Supervisor', 'Shunter'].contains(_selectedDesignation)) ...[
+                    _buildLabel('Division'),
+                    DropdownButtonFormField<String>(
+                      decoration: const InputDecoration(hintText: 'Select Division'),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      value: _divisionNames.contains(_selectedDivision) ? _selectedDivision : null,
+                      items: _divisionNames.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
+                      onChanged: _selectedZone == null
+                          ? null
+                          : (val) => setState(() {
+                                _selectedDivision = val;
+                                _selectedStation = null;
+                                _selectedYard = null;
+                              }),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
                   if (['Yard Administrator', 'Shunting Supervisor', 'Shunter'].contains(_selectedDesignation)) ...[
+                    _buildLabel('Station'),
+                    DropdownButtonFormField<String>(
+                      decoration: const InputDecoration(hintText: 'Select Station'),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      value: _stationNames.contains(_selectedStation) ? _selectedStation : null,
+                      items: _stationNames.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                      onChanged: _selectedDivision == null
+                          ? null
+                          : (val) => setState(() {
+                                _selectedStation = val;
+                                _selectedYard = null;
+                              }),
+                    ),
+                    const SizedBox(height: 16),
+
                     _buildLabel('Assigned Yard'),
                     DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(hintText: 'Select Yard'),
-                      value: _selectedYard,
-                      items: _availableYards.map((y) => DropdownMenuItem<String>(value: y['id'].toString(), child: Text(y['yard_name']))).toList(),
-                      onChanged: (newValue) => setState(() => _selectedYard = newValue),
+                      decoration: InputDecoration(
+                        hintText: _selectedStation == null
+                            ? 'Select Station first'
+                            : (_yardsForSelectedStation.isEmpty ? 'No yards created under this station' : 'Select Yard'),
+                      ),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      value: _yardsForSelectedStation.any((y) => y['id'].toString() == _selectedYard) ? _selectedYard : null,
+                      items: _yardsForSelectedStation
+                          .map((y) => DropdownMenuItem<String>(
+                                value: y['id'].toString(),
+                                child: Text('${y['yard_name']} (${y['yard_code']})'),
+                              ))
+                          .toList(),
+                      onChanged: (_selectedStation == null || _yardsForSelectedStation.isEmpty)
+                          ? null
+                          : (val) => setState(() => _selectedYard = val),
                     ),
                     const SizedBox(height: 16),
                   ],

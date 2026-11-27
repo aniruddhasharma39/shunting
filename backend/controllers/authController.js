@@ -71,7 +71,7 @@ const getAssignedDivisions = async (userId) => {
 };
 
 exports.register = async (req, res) => {
-  const { fullName, employeeId, email, designation, password, assignedYards, assignedZones, assignedDivisions } = req.body;
+  const { fullName, employeeId, email, mobileNumber, designation, password, assignedYards, assignedZones, assignedDivisions } = req.body;
 
   try {
     // 1. Check if user already exists
@@ -112,8 +112,8 @@ exports.register = async (req, res) => {
 
     // 4. Insert user into DB
     const newUser = await db.query(
-      'INSERT INTO users (full_name, employee_id, email, designation, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, full_name, employee_id, email, designation, role',
-      [fullName, employeeId, email, designation, passwordHash, role, isActive]
+      'INSERT INTO users (full_name, employee_id, email, mobile_number, designation, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, full_name, employee_id, email, mobile_number, designation, role',
+      [fullName, employeeId, email, mobileNumber || null, designation, passwordHash, role, isActive]
     );
 
     const user = newUser.rows[0];

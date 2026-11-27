@@ -922,13 +922,16 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                         children: [
                           Row(
                             children: [
-                              Text(
-                                groupKey.toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 16,
-                                  letterSpacing: 1.1,
+                              Flexible(
+                                child: Text(
+                                  groupKey.toUpperCase(),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    letterSpacing: 0.8,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -941,9 +944,9 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                                     color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
                                   ),
                                 ),
-                                child: const Text(
-                                  'YARD GROUP',
-                                  style: TextStyle(
+                                child: Text(
+                                  groupKey == 'OTHER-DEVICES' ? 'UNASSIGNED' : 'YARD GROUP',
+                                  style: const TextStyle(
                                     color: Color(0xFF38BDF8),
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold,
@@ -976,6 +979,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                     // Status Counts Pill & Chevron
                     Wrap(
                       spacing: 6,
+                      runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         // Total count
@@ -1142,26 +1146,18 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Device ID & Type
                     Expanded(
-                      child: Row(
-                        children: [
-                          _buildTypeBadge(productType, deviceType),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              deviceId,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        deviceId,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: 8),
                     // Live Status Badge
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1201,33 +1197,31 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  deviceName,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 10),
-                // Metadata Grid
-                Row(
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(child: _buildMetaItem('Serial No', serialNumber)),
-                    Expanded(child: _buildMetaItem('App Type', deviceType)),
-                    Expanded(child: _buildMetaItem('HW / FW', '$hwVer / $fwVer')),
+                    _buildTypeBadge(productType, deviceType),
+                    if (lineName != null && lineName.toString().isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.location_on, size: 12, color: Color(0xFF38BDF8)),
+                          const SizedBox(width: 3),
+                          Text(
+                            lineName.toString(),
+                            style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                    Text(
+                      'SN: $serialNumber • FW $fwVer',
+                      style: const TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
                   ],
                 ),
-                if (yardName != null || lineName != null) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on, size: 13, color: Color(0xFF38BDF8)),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Assignment: ${yardName ?? 'Yard'} • ${lineName ?? 'Line'}',
-                        style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 8),
                 // Last Reading IST
                 Row(
@@ -1567,7 +1561,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                       },
                       icon: const Icon(Icons.radar, size: 14, color: Color(0xFF10B981)),
                       label: const Text(
-                        'Signal Active',
+                        'Live Data',
                         style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold),
                       ),
                       style: OutlinedButton.styleFrom(
