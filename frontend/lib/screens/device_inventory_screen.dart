@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -793,13 +792,10 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     UserSession session,
   ) {
     int onlineCount = 0;
-    int offlineCount = 0;
     for (final d in devices) {
       final status = (d['health_status'] ?? d['computed_status'] ?? 'OFFLINE').toString().toUpperCase();
       if (status == 'ONLINE') {
         onlineCount++;
-      } else {
-        offlineCount++;
       }
     }
 
@@ -1059,8 +1055,6 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     final healthStatus = (device['health_status'] ?? device['computed_status'] ?? 'OFFLINE').toString().toUpperCase();
     final isOnline = healthStatus == 'ONLINE';
     final isDisabled = device['is_disabled'] == true;
-    final hwVer = device['hardware_version'] ?? '1.0';
-    final fwVer = device['firmware_version'] ?? '1.0.0';
     final lineName = device['line_name'];
     final yardName = device['yard_name'];
     final bool isAssigned = (lineName != null && lineName.toString().isNotEmpty) || 
@@ -1183,6 +1177,13 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                     ),
                   ],
                 ),
+                if (deviceName.isNotEmpty && deviceName != deviceId) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    deviceName,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1651,22 +1652,6 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMetaItem(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(color: Colors.white38, fontSize: 10)),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
     );
   }
 
