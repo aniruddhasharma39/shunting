@@ -61,7 +61,7 @@ router.delete('/users/:id/division/:divisionName', verifyToken, requireRole('sup
 
 // @route   DELETE /api/auth/users/:id
 // @desc    Delete a user completely
-// @access  Private (Super Admin, Zone Admin)
-router.delete('/users/:id', verifyToken, requireRole('super_admin', 'zone_admin'), authController.deleteUser);
+// @access  Private (Super Admin only)
+router.delete('/users/:id', verifyToken, requireRole('super_admin'), authController.deleteUser);
 
 module.exports = router;

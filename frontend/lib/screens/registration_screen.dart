@@ -85,7 +85,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   List<String> get _zoneNames {
-    final allZones = indianRailwayHierarchy.keys.toList();
+    // Strict yard-first: only show zones that actually have a created yard in _hierarchyZones
+    final allZones = _hierarchyZones
+        .map((z) => z['zone'].toString())
+        .where((name) => name.isNotEmpty)
+        .toList();
     if (UserSession().role == 'zone_admin' && UserSession().assignedZones.isNotEmpty) {
       return allZones.where((z) => UserSession().assignedZones.contains(z)).toList();
     }
@@ -104,8 +108,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   List<String> get _divisionNames {
-    if (_selectedZone == null) return [];
-    return indianRailwayHierarchy[_selectedZone] ?? [];
+    // Strict yard-first: only show divisions for this zone that actually have a created yard
+    return _divisionsForSelectedZone
+        .map((d) => d['division'].toString())
+        .where((name) => name.isNotEmpty)
+        .toList();
   }
 
   List<Map<String, dynamic>> get _stationsForSelectedDivision {
@@ -172,8 +179,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       return;
     }
 
-    setState(() { _isLoading = true; });
-
     List<String>? assignedZones;
     List<String>? assignedDivisions;
     List<String>? assignedYards;
@@ -200,33 +205,45 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       assignedYards = [_selectedYard!];
     }
 
-    final result = await ApiService.registerUser(
-      fullName: fullName,
-      employeeId: employeeId,
-      email: email,
-      mobileNumber: mobileNumber,
-      designation: _selectedDesignation!,
-      password: password,
-      isAdminCreatingUser: widget.isAdminCreatingUser,
-      assignedZones: assignedZones,
-      assignedDivisions: assignedDivisions,
-      assignedYards: assignedYards,
-      parentZone: parentZone,
-    );
+    setState(() { _isLoading = true; });
 
-    setState(() { _isLoading = false; });
-
-    if (!mounted) return;
-
-    if (result['success']) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result['data']['message'] ?? 'Registration Successful!'), backgroundColor: Colors.green),
+    try {
+      final result = await ApiService.registerUser(
+        fullName: fullName,
+        employeeId: employeeId,
+        email: email,
+        mobileNumber: mobileNumber,
+        designation: _selectedDesignation!,
+        password: password,
+        isAdminCreatingUser: widget.isAdminCreatingUser,
+        assignedZones: assignedZones,
+        assignedDivisions: assignedDivisions,
+        assignedYards: assignedYards,
+        parentZone: parentZone,
       );
-      Navigator.pop(context); // Go back
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result['message']), backgroundColor: Colors.red),
-      );
+
+      if (!mounted) return;
+
+      if (result['success']) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result['data']['message'] ?? 'Registration Successful!'), backgroundColor: Colors.green),
+        );
+        Navigator.pop(context); // Go back
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result['message']), backgroundColor: Colors.red),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Registration failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() { _isLoading = false; });
+      }
     }
   }
 

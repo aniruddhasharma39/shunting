@@ -54,11 +54,21 @@ class _LoginScreenState extends State<LoginScreen> {
     if (result['success']) {
       final session = UserSession();
       final roleMessage = session.isYardAdmin && session.assignedYards.isEmpty
-          ? 'Login Successful! No yards assigned yet. Contact Super Admin.'
-          : 'Login Successful! Role: ${session.displayRole}';
+          ? 'Login Successful - No yards assigned yet. Contact Super Admin.'
+          : 'Login Successful - ${session.displayRole}';
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(roleMessage), backgroundColor: Colors.green),
+        SnackBar(
+          content: Text(
+            roleMessage,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+          ),
+          backgroundColor: const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          margin: const EdgeInsets.all(16),
+          duration: const Duration(seconds: 3),
+        ),
       );
       Navigator.pushReplacement(
         context,

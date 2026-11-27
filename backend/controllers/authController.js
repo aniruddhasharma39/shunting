@@ -83,6 +83,27 @@ exports.register = async (req, res) => {
     // 2. Derive role from designation
     const role = designationToRole[designation] || 'shunter';
 
+    // 2b. Strict Yard-First Validation: ensure a Yard exists for the assigned Zone / Division / Yard
+    if (['yard_admin', 'supervisor', 'shunter'].includes(role)) {
+      if (!Array.isArray(assignedYards) || assignedYards.length === 0) {
+        return res.status(400).json({ message: 'A valid Yard must be selected. Please ask your administrator to create a yard first.' });
+      }
+      const yardCheck = await db.query('SELECT id FROM yards WHERE id = ANY($1)', [assignedYards]);
+      if (yardCheck.rows.length === 0) {
+        return res.status(400).json({ message: 'Selected Yard does not exist. Please create a yard first.' });
+      }
+    } else if (role === 'division_admin' && Array.isArray(assignedDivisions) && assignedDivisions.length > 0) {
+      const divYardCheck = await db.query('SELECT id FROM yards WHERE division = ANY($1) LIMIT 1', [assignedDivisions]);
+      if (divYardCheck.rows.length === 0) {
+        return res.status(400).json({ message: 'No yard has been created in the selected Division yet.' });
+      }
+    } else if (role === 'zone_admin' && Array.isArray(assignedZones) && assignedZones.length > 0) {
+      const zoneYardCheck = await db.query('SELECT id FROM yards WHERE zone = ANY($1) LIMIT 1', [assignedZones]);
+      if (zoneYardCheck.rows.length === 0) {
+        return res.status(400).json({ message: 'No yard has been created in the selected Zone yet.' });
+      }
+    }
+
     // Check if this is the first user in the system
     const userCountResult = await db.query('SELECT COUNT(*) FROM users');
     const isFirstUser = parseInt(userCountResult.rows[0].count) === 0;
@@ -474,16 +495,46 @@ exports.toggleUserActive = async (req, res) => {
       supervisor: ['shunter'],
     };
 
-    const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
+    const targetUserCheck = await db.query('SELECT role, is_active FROM users WHERE id = $1', [id]);
     if (targetUserCheck.rows.length === 0) {
       return res.status(404).json({ message: 'User not found.' });
     }
     const targetRole = targetUserCheck.rows[0].role;
+    const currentlyActive = targetUserCheck.rows[0].is_active;
     const allowed = allowedTargetRoles[req.user.role] || [];
     if (!allowed.includes(targetRole)) {
       return res.status(403).json({
         message: 'Forbidden: Only the immediate upper-level administrator or Super Admin can approve/manage this role.',
       });
+    }
+
+    // When approving/activating a user, verify their assigned Yard/Division/Zone has a created yard
+    if (!currentlyActive) {
+      if (['yard_admin', 'supervisor', 'shunter'].includes(targetRole)) {
+        const uYards = await db.query(
+          'SELECT y.id FROM user_yard_assignments uya JOIN yards y ON uya.yard_id = y.id WHERE uya.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uYards.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve user: No valid yard is assigned or created for this user.' });
+        }
+      } else if (targetRole === 'division_admin') {
+        const uDivs = await db.query(
+          'SELECT y.id FROM user_division_assignments uda JOIN yards y ON y.division = uda.division_name WHERE uda.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uDivs.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve Division Admin: No yard has been created in their division yet.' });
+        }
+      } else if (targetRole === 'zone_admin') {
+        const uZones = await db.query(
+          'SELECT y.id FROM user_zone_assignments uza JOIN yards y ON y.zone = uza.zone_name WHERE uza.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uZones.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve Zone Admin: No yard has been created in their zone yet.' });
+        }
+      }
     }
 
     const result = await db.query(
@@ -525,16 +576,46 @@ exports.deleteUser = async (req, res) => {
       supervisor: ['shunter'],
     };
 
-    const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
+    const targetUserCheck = await db.query('SELECT role, is_active FROM users WHERE id = $1', [id]);
     if (targetUserCheck.rows.length === 0) {
       return res.status(404).json({ message: 'User not found.' });
     }
     const targetRole = targetUserCheck.rows[0].role;
+    const currentlyActive = targetUserCheck.rows[0].is_active;
     const allowed = allowedTargetRoles[req.user.role] || [];
     if (!allowed.includes(targetRole)) {
       return res.status(403).json({
         message: 'Forbidden: Only the immediate upper-level administrator or Super Admin can approve/manage this role.',
       });
+    }
+
+    // When approving/activating a user, verify their assigned Yard/Division/Zone has a created yard
+    if (!currentlyActive) {
+      if (['yard_admin', 'supervisor', 'shunter'].includes(targetRole)) {
+        const uYards = await db.query(
+          'SELECT y.id FROM user_yard_assignments uya JOIN yards y ON uya.yard_id = y.id WHERE uya.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uYards.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve user: No valid yard is assigned or created for this user.' });
+        }
+      } else if (targetRole === 'division_admin') {
+        const uDivs = await db.query(
+          'SELECT y.id FROM user_division_assignments uda JOIN yards y ON y.division = uda.division_name WHERE uda.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uDivs.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve Division Admin: No yard has been created in their division yet.' });
+        }
+      } else if (targetRole === 'zone_admin') {
+        const uZones = await db.query(
+          'SELECT y.id FROM user_zone_assignments uza JOIN yards y ON y.zone = uza.zone_name WHERE uza.user_id = $1 LIMIT 1',
+          [id]
+        );
+        if (uZones.rows.length === 0) {
+          return res.status(400).json({ message: 'Cannot approve Zone Admin: No yard has been created in their zone yet.' });
+        }
+      }
     }
 
     const result = await db.query(

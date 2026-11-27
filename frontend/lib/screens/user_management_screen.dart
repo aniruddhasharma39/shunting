@@ -85,8 +85,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     final result = await ApiService.toggleUserActive(user['id'].toString());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(result['message'] ?? 'Done'),
-      backgroundColor: result['success'] ? Colors.green : Colors.red,
+      content: Text(
+        result['message'] ?? 'Done',
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+      backgroundColor: result['success'] ? const Color(0xFF16A34A) : Colors.red,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      margin: const EdgeInsets.all(16),
     ));
     if (result['success']) _loadData();
   }
@@ -254,36 +260,180 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   @override
   Widget build(BuildContext context) {
     final session = UserSession();
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundColor,
-      appBar: AppBar(
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1A2A42), Color(0xFF0F172A)])),
+    final pendingUsers = _users.where((u) => u['isActive'] != true).toList();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppTheme.backgroundColor,
+        appBar: AppBar(
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1A2A42), Color(0xFF0F172A)])),
+          ),
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
+          elevation: 8,
+          shadowColor: Colors.black.withValues(alpha: 0.5),
+          title: const Text('User Management', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+          centerTitle: true,
+          iconTheme: const IconThemeData(color: Colors.white),
+          actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.cyanAccent), onPressed: _loadData)],
+          bottom: TabBar(
+            indicatorColor: Colors.cyanAccent,
+            indicatorWeight: 3,
+            labelColor: Colors.cyanAccent,
+            unselectedLabelColor: Colors.white60,
+            labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            tabs: [
+              const Tab(icon: Icon(Icons.account_tree_outlined, size: 18), text: 'User Hierarchy'),
+              Tab(
+                icon: const Icon(Icons.pending_actions_outlined, size: 18),
+                text: 'Pending Approval (${pendingUsers.length})',
+              ),
+            ],
+          ),
         ),
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
-        elevation: 8,
-        shadowColor: Colors.black.withValues(alpha: 0.5),
-        title: const Text('User Hierarchy', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-        centerTitle: true,
-        iconTheme: const IconThemeData(color: Colors.white),
-        actions: [IconButton(icon: const Icon(Icons.refresh, color: Colors.cyanAccent), onPressed: _loadData)],
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator(color: Colors.cyanAccent))
+            : _errorMessage != null
+                ? Center(child: Text(_errorMessage!, style: const TextStyle(color: Colors.redAccent)))
+                : TabBarView(
+                    children: [
+                      _buildTree(),
+                      _buildPendingApprovals(pendingUsers),
+                    ],
+                  ),
+        floatingActionButton: session.canManageUsers
+            ? FloatingActionButton.extended(
+                onPressed: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const RegistrationScreen(isAdminCreatingUser: true)));
+                  _loadData();
+                },
+                backgroundColor: Colors.cyanAccent.shade700,
+                icon: const Icon(Icons.person_add, color: Colors.white),
+                label: const Text('Add User', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              )
+            : null,
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.cyanAccent))
-          : _errorMessage != null
-              ? Center(child: Text(_errorMessage!, style: const TextStyle(color: Colors.redAccent)))
-              : _buildTree(),
-      floatingActionButton: session.canManageUsers
-          ? FloatingActionButton.extended(
-              onPressed: () async {
-                await Navigator.push(context, MaterialPageRoute(builder: (_) => const RegistrationScreen(isAdminCreatingUser: true)));
-                _loadData();
-              },
-              backgroundColor: Colors.cyanAccent.shade700,
-              icon: const Icon(Icons.person_add, color: Colors.white),
-              label: const Text('Add User', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            )
-          : null,
+    );
+  }
+
+  Widget _buildPendingApprovals(List<Map<String, dynamic>> pendingUsers) {
+    if (pendingUsers.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.check_circle_outline, size: 56, color: Colors.greenAccent),
+            SizedBox(height: 12),
+            Text('No Pending Approvals', style: TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.bold)),
+            SizedBox(height: 4),
+            Text('All registered users have been approved.', style: TextStyle(color: Colors.white38, fontSize: 13)),
+          ],
+        ),
+      );
+    }
+
+    final isSuperAdmin = UserSession().isSuperAdmin;
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 100),
+      itemCount: pendingUsers.length,
+      itemBuilder: (context, index) {
+        final user = pendingUsers[index];
+        final role = user['role']?.toString();
+        final roleColor = _getRoleColor(role);
+        final roleLabel = _getRoleLabel(role);
+        final roleIcon = _getRoleIcon(role);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.orange.withValues(alpha: 0.45), width: 1.2),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38, height: 38,
+                      decoration: BoxDecoration(
+                        color: roleColor.withValues(alpha: 0.15),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: roleColor.withValues(alpha: 0.4)),
+                      ),
+                      child: Icon(roleIcon, color: roleColor, size: 18),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  user['fullName'] ?? 'Unknown',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
+                                child: const Text('PENDING', style: TextStyle(color: Colors.orangeAccent, fontSize: 8.5, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${user['employeeId'] ?? ''} • ${user['email'] ?? ''}',
+                            style: const TextStyle(color: Colors.white54, fontSize: 11),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: roleColor, borderRadius: BorderRadius.circular(6)),
+                      child: Text(roleLabel, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.06)))),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _Btn(
+                      label: 'Approve',
+                      icon: Icons.check_circle_outline,
+                      color: Colors.greenAccent,
+                      onTap: () => _toggleUserActive(user),
+                    ),
+                    if (isSuperAdmin) ...[
+                      const SizedBox(width: 14),
+                      _Btn(
+                        label: 'Delete',
+                        icon: Icons.delete_outline,
+                        color: Colors.redAccent,
+                        onTap: () => _deleteUser(user),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -538,8 +688,10 @@ class _TreeNodeWidgetState extends State<_TreeNodeWidget> with SingleTickerProvi
                       const SizedBox(width: 10),
                     ],
                     _Btn(label: isActive ? 'Deactivate' : 'Activate', icon: isActive ? Icons.pause_circle_outline : Icons.play_circle_outline, color: isActive ? Colors.orange : Colors.green, onTap: () => widget.onToggleActive(user)),
-                    const SizedBox(width: 10),
-                    _Btn(label: 'Delete', icon: Icons.delete_outline, color: Colors.redAccent, onTap: () => widget.onDelete(user)),
+                    if (UserSession().isSuperAdmin) ...[
+                      const SizedBox(width: 10),
+                      _Btn(label: 'Delete', icon: Icons.delete_outline, color: Colors.redAccent, onTap: () => widget.onDelete(user)),
+                    ],
                   ]),
                 ),
               ]),
