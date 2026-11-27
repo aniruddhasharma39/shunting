@@ -834,19 +834,19 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 20),
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
-          width: 1.5,
+          color: const Color(0xFF38BDF8).withValues(alpha: 0.3),
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0284C7).withValues(alpha: 0.12),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -856,7 +856,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           // Expandable / Collapsible Header
           Material(
             color: Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             child: InkWell(
               onTap: () {
                 setState(() {
@@ -867,9 +867,9 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                   }
                 });
               },
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
@@ -877,8 +877,8 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: isCollapsed
-                      ? BorderRadius.circular(16)
-                      : const BorderRadius.vertical(top: Radius.circular(16)),
+                      ? BorderRadius.circular(14)
+                      : const BorderRadius.vertical(top: Radius.circular(14)),
                   border: isCollapsed
                       ? null
                       : Border(
@@ -888,102 +888,43 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                           ),
                         ),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Yard / AWS IoT Hub Icon
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0284C7), Color(0xFF0369A1)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0284C7).withValues(alpha: 0.3),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.hub_rounded,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    // Group Title & Subtitle
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                groupKey.toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 16,
-                                  letterSpacing: 1.1,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
-                                  ),
-                                ),
-                                child: const Text(
-                                  'YARD GROUP',
-                                  style: TextStyle(
-                                    color: Color(0xFF38BDF8),
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (yardTitle.isNotEmpty || zoneDivision.isNotEmpty) ...[
-                            const SizedBox(height: 3),
-                            Text(
-                              [
-                                if (yardTitle.isNotEmpty) yardTitle,
-                                if (zoneDivision.isNotEmpty) zoneDivision,
-                              ].join(' • '),
-                              style: const TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Status Counts Pill & Chevron
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    // Row 1: Hub Icon + Title + Count Pill + Chevron
+                    Row(
                       children: [
-                        // Total count
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF0284C7), Color(0xFF0369A1)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(Icons.hub_rounded, color: Colors.white, size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            groupKey.toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              letterSpacing: 0.8,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: const Color(0xFF334155),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
                             '${devices.length} Devices',
@@ -994,48 +935,71 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                             ),
                           ),
                         ),
-                        // Online count
-                        if (onlineCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF10B981),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '$onlineCount Online',
-                                  style: const TextStyle(
-                                    color: Color(0xFF34D399),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        // Expand/Collapse Chevron
+                        const SizedBox(width: 6),
                         Icon(
                           isCollapsed ? Icons.keyboard_arrow_right : Icons.keyboard_arrow_down,
                           color: const Color(0xFF38BDF8),
-                          size: 26,
+                          size: 22,
                         ),
                       ],
                     ),
+                    // Row 2: Yard Name / Division Subtitle + Online Indicator
+                    if (yardTitle.isNotEmpty || zoneDivision.isNotEmpty || onlineCount > 0) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const SizedBox(width: 42),
+                          Expanded(
+                            child: Text(
+                              [
+                                if (yardTitle.isNotEmpty) yardTitle,
+                                if (zoneDivision.isNotEmpty) zoneDivision,
+                              ].join(' • '),
+                              style: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (onlineCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 5,
+                                    height: 5,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF10B981),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '$onlineCount Online',
+                                    style: const TextStyle(
+                                      color: Color(0xFF34D399),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1045,7 +1009,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
           // Body: Device Cards list (Visible when expanded)
           if (!isCollapsed)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
               child: ListView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -1211,8 +1175,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                 Row(
                   children: [
                     Expanded(child: _buildMetaItem('Serial No', serialNumber)),
-                    Expanded(child: _buildMetaItem('App Type', deviceType)),
-                    Expanded(child: _buildMetaItem('HW / FW', '$hwVer / $fwVer')),
+                    Expanded(child: _buildMetaItem('Device Role', deviceType)),
                   ],
                 ),
                 if (yardName != null || lineName != null) ...[
@@ -1250,23 +1213,18 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
 
           // Collapsible Sensors & Actions Section
           if (isExpanded) ...[
-            const Divider(color: Color(0xFF334155), height: 1),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'CONFIGURED SENSORS',
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  if (sensors.isEmpty)
+            if (sensors.isNotEmpty) ...[
+              const Divider(color: Color(0xFF334155), height: 1),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     const Text(
-                      'No onboard sensors configured in schema.',
-                      style: TextStyle(color: Colors.white38, fontSize: 12),
-                    )
-                  else
+                      'CONFIGURED SENSORS',
+                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
                     Column(
                       children: sensors.map<Widget>((s) {
                         final sName = s['sensorName'] ?? s['sensor_name'] ?? s['name'] ?? s['sensorId'] ?? 'Sensor';
@@ -1364,162 +1322,153 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                         );
                       }).toList(),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            // Render Device and SIM images
-            const Divider(color: Color(0xFF334155), height: 1),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'DEVICE IMAGES',
-                        style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => _showUpdateImageDialog(deviceId),
-                        icon: const Icon(Icons.upload, size: 14, color: Color(0xFF38BDF8)),
-                        label: const Text('Update Images', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 11)),
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (device['device_image_url'] != null || device['sim_image_url'] != null) ...[
-                    if (device['updated_at'] != null) ...[
-                      Text(
-                        'Last Updated: ${_formatToIST(device['updated_at'])}',
-                        style: const TextStyle(color: Colors.white38, fontSize: 10),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
+            ],
+            // Render Device and SIM images (only if photos exist or admin can add)
+            if (device['device_image_url'] != null || device['sim_image_url'] != null || session.canManageDevices) ...[
+              const Divider(color: Color(0xFF334155), height: 1),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        if (device['device_image_url'] != null)
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text('Device', style: TextStyle(color: Colors.white70, fontSize: 10)),
-                                const SizedBox(height: 4),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      showDialog(
-                                        context: context,
-                                        builder: (_) => Dialog(
-                                          backgroundColor: Colors.transparent,
-                                          insetPadding: const EdgeInsets.all(10),
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              InteractiveViewer(
-                                                child: Image.network(device['device_image_url'], fit: BoxFit.contain),
-                                              ),
-                                              Positioned(
-                                                top: 10,
-                                                right: 10,
-                                                child: IconButton(
-                                                  icon: const Icon(Icons.close, color: Colors.white, size: 30),
-                                                  onPressed: () => Navigator.pop(context),
-                                                ),
-                                              )
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    child: Image.network(
-                                      device['device_image_url'],
-                                      height: 100,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 40),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        const Text(
+                          'DEVICE PHOTOS',
+                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                        if (session.canManageDevices)
+                          TextButton.icon(
+                            onPressed: () => _showUpdateImageDialog(deviceId),
+                            icon: const Icon(Icons.upload, size: 14, color: Color(0xFF38BDF8)),
+                            label: Text(
+                              (device['device_image_url'] != null || device['sim_image_url'] != null) ? 'Update Photos' : 'Add Photo',
+                              style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11),
                             ),
-                          ),
-                        if (device['device_image_url'] != null && device['sim_image_url'] != null)
-                          const SizedBox(width: 12),
-                        if (device['sim_image_url'] != null)
-                          Expanded(
-                            child: Column(
-                              children: [
-                                const Text('SIM Card', style: TextStyle(color: Colors.white70, fontSize: 10)),
-                                const SizedBox(height: 4),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      showDialog(
-                                        context: context,
-                                        builder: (_) => Dialog(
-                                          backgroundColor: Colors.transparent,
-                                          insetPadding: const EdgeInsets.all(10),
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              InteractiveViewer(
-                                                child: Image.network(device['sim_image_url'], fit: BoxFit.contain),
-                                              ),
-                                              Positioned(
-                                                top: 10,
-                                                right: 10,
-                                                child: IconButton(
-                                                  icon: const Icon(Icons.close, color: Colors.white, size: 30),
-                                                  onPressed: () => Navigator.pop(context),
-                                                ),
-                                              )
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    child: Image.network(
-                                      device['sim_image_url'],
-                                      height: 100,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 40),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            style: TextButton.styleFrom(
+                              minimumSize: Size.zero,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                           ),
                       ],
                     ),
-                  ] else
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.02),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: const Column(
+                    if (device['device_image_url'] != null || device['sim_image_url'] != null) ...[
+                      const SizedBox(height: 8),
+                      if (device['updated_at'] != null) ...[
+                        Text(
+                          'Last Updated: ${_formatToIST(device['updated_at'])}',
+                          style: const TextStyle(color: Colors.white38, fontSize: 10),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      Row(
                         children: [
-                          Icon(Icons.image_not_supported, color: Colors.white24, size: 32),
-                          SizedBox(height: 8),
-                          Text('No images available', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                          if (device['device_image_url'] != null)
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const Text('Device', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                                  const SizedBox(height: 4),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (_) => Dialog(
+                                            backgroundColor: Colors.transparent,
+                                            insetPadding: const EdgeInsets.all(10),
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              children: [
+                                                InteractiveViewer(
+                                                  child: Image.network(device['device_image_url'], fit: BoxFit.contain),
+                                                ),
+                                                Positioned(
+                                                  top: 10,
+                                                  right: 10,
+                                                  child: IconButton(
+                                                    icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                                                    onPressed: () => Navigator.pop(context),
+                                                  ),
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Image.network(
+                                        device['device_image_url'],
+                                        height: 100,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 40),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (device['device_image_url'] != null && device['sim_image_url'] != null)
+                            const SizedBox(width: 12),
+                          if (device['sim_image_url'] != null)
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  const Text('SIM Card', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                                  const SizedBox(height: 4),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (_) => Dialog(
+                                            backgroundColor: Colors.transparent,
+                                            insetPadding: const EdgeInsets.all(10),
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              children: [
+                                                InteractiveViewer(
+                                                  child: Image.network(device['sim_image_url'], fit: BoxFit.contain),
+                                                ),
+                                                Positioned(
+                                                  top: 10,
+                                                  right: 10,
+                                                  child: IconButton(
+                                                    icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                                                    onPressed: () => Navigator.pop(context),
+                                                  ),
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Image.network(
+                                        device['sim_image_url'],
+                                        height: 100,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white24, size: 40),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
-                    ),
-                ],
+                    ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
 
           // Card Action Buttons
@@ -1532,7 +1481,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Expand / Collapse sensors
+                // Expand / Collapse details
                 TextButton.icon(
                   onPressed: () => _toggleExpanded(deviceId),
                   icon: Icon(
@@ -1541,7 +1490,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
                     color: const Color(0xFF38BDF8),
                   ),
                   label: Text(
-                    isExpanded ? 'Less Info' : 'Sensors & Specs',
+                    isExpanded ? 'Less Info' : 'Details',
                     style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11),
                   ),
                   style: TextButton.styleFrom(
@@ -1552,33 +1501,7 @@ class _DeviceInventoryScreenState extends State<DeviceInventoryScreen> {
 
                 Row(
                   children: [
-                    // Live Telemetry stream button
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => LiveTelemetryScreen(
-                              deviceId: deviceId,
-                              deviceCode: deviceId,
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.radar, size: 14, color: Color(0xFF10B981)),
-                      label: const Text(
-                        'Signal Active',
-                        style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Color(0xFF10B981)),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        minimumSize: Size.zero,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                      ),
-                    ),
                     if (session.canManageDevices) ...[
-                      const SizedBox(width: 8),
                       // Enable/Disable Device toggle
                       Tooltip(
                         message: isDisabled ? 'Enable Device' : 'Disable Device',

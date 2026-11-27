@@ -846,8 +846,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                                   ),
                                 );
                               },
-                              icon: const Icon(Icons.terminal, size: 16, color: Colors.white),
-                              label: const Text('Live Stream', style: TextStyle(color: Colors.white, fontSize: 12)),
+                              icon: const Icon(Icons.radar, size: 16, color: Colors.white),
+                              label: const Text('Live Telemetry', style: TextStyle(color: Colors.white, fontSize: 12)),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF0284C7),
                                 padding: const EdgeInsets.symmetric(vertical: 10),
