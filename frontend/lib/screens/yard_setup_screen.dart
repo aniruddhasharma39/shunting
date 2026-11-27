@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_drawer.dart';
 import '../services/api_service.dart';
 import '../services/user_session.dart';
+import '../utils/railway_data.dart';
 
 class YardSetupScreen extends StatefulWidget {
   const YardSetupScreen({super.key});
@@ -12,109 +13,7 @@ class YardSetupScreen extends StatefulWidget {
 }
 
 class _YardSetupScreenState extends State<YardSetupScreen> {
-  // Comprehensive Indian Railways Zone-to-Division Hierarchy
-  static const Map<String, List<String>> _railwayHierarchy = {
-    'North Western Railway (NWR)': [
-      'Jaipur Division',
-      'Ajmer Division',
-      'Bikaner Division',
-      'Jodhpur Division',
-    ],
-    'Northern Railway (NR)': [
-      'Delhi Division',
-      'Ambala Division',
-      'Firozpur Division',
-      'Lucknow NR Division',
-      'Moradabad Division',
-    ],
-    'North Central Railway (NCR)': [
-      'Prayagraj Division',
-      'Jhansi Division',
-      'Agra Division',
-    ],
-    'Western Railway (WR)': [
-      'Mumbai Central Division',
-      'Vadodara Division',
-      'Ratlam Division',
-      'Ahmedabad Division',
-      'Rajkot Division',
-      'Bhavnagar Division',
-    ],
-    'West Central Railway (WCR)': [
-      'Jabalpur Division',
-      'Bhopal Division',
-      'Kota Division',
-    ],
-    'Central Railway (CR)': [
-      'Mumbai CSMT Division',
-      'Bhusawal Division',
-      'Nagpur CR Division',
-      'Pune Division',
-      'Solapur Division',
-    ],
-    'Eastern Railway (ER)': [
-      'Howrah Division',
-      'Sealdah Division',
-      'Asansol Division',
-      'Malda Division',
-    ],
-    'East Central Railway (ECR)': [
-      'Danapur Division',
-      'Dhanbad Division',
-      'Pt. Deen Dayal Upadhyaya Division',
-      'Samastipur Division',
-      'Sonpur Division',
-    ],
-    'East Coast Railway (ECoR)': [
-      'Khurda Road Division',
-      'Sambalpur Division',
-      'Waltair Division',
-    ],
-    'Southern Railway (SR)': [
-      'Chennai Division',
-      'Tiruchchirappalli Division',
-      'Madurai Division',
-      'Palakkad Division',
-      'Salem Division',
-      'Thiruvananthapuram Division',
-    ],
-    'South Central Railway (SCR)': [
-      'Secunderabad Division',
-      'Hyderabad Division',
-      'Vijayawada Division',
-      'Guntakal Division',
-      'Guntur Division',
-      'Nanded Division',
-    ],
-    'South Eastern Railway (SER)': [
-      'Adra Division',
-      'Chakradharpur Division',
-      'Kharagpur Division',
-      'Ranchi Division',
-    ],
-    'South East Central Railway (SECR)': [
-      'Bilaspur Division',
-      'Raipur Division',
-      'Nagpur SECR Division',
-    ],
-    'South Western Railway (SWR)': [
-      'Hubballi Division',
-      'Bengaluru Division',
-      'Mysuru Division',
-    ],
-    'Northeast Frontier Railway (NFR)': [
-      'Katihar Division',
-      'Alipurduar Division',
-      'Rangiya Division',
-      'Lumding Division',
-      'Tinsukia Division',
-    ],
-    'North Eastern Railway (NER)': [
-      'Izzatnagar Division',
-      'Lucknow NER Division',
-      'Varanasi Division',
-    ],
-  };
+  static const Map<String, List<String>> _railwayHierarchy = indianRailwayHierarchy;
 
   // Standard Railway Line Types
   static const List<String> _railwayLineTypes = [

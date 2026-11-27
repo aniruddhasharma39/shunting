@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/user_session.dart';
+import '../utils/railway_data.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final bool isAdminCreatingUser;
@@ -83,8 +84,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
   }
 
-  List<String> get _zoneNames =>
-      _hierarchyZones.map((z) => z['zone'].toString()).toList();
+  List<String> get _zoneNames {
+    final allZones = indianRailwayHierarchy.keys.toList();
+    if (UserSession().role == 'zone_admin' && UserSession().assignedZones.isNotEmpty) {
+      return allZones.where((z) => UserSession().assignedZones.contains(z)).toList();
+    }
+    return allZones;
+  }
 
   List<Map<String, dynamic>> get _divisionsForSelectedZone {
     if (_selectedZone == null) return [];
@@ -97,8 +103,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     );
   }
 
-  List<String> get _divisionNames =>
-      _divisionsForSelectedZone.map((d) => d['division'].toString()).toList();
+  List<String> get _divisionNames {
+    if (_selectedZone == null) return [];
+    return indianRailwayHierarchy[_selectedZone] ?? [];
+  }
 
   List<Map<String, dynamic>> get _stationsForSelectedDivision {
     if (_selectedDivision == null) return [];
@@ -172,12 +180,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     String? parentZone;
 
     if (_selectedDesignation == 'Zone Administrator') {
-      if (_selectedZone != null) assignedZones = [_selectedZone!];
+      if (_selectedZone == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a Zone')));
+        return;
+      }
+      assignedZones = [_selectedZone!];
     } else if (_selectedDesignation == 'Division Administrator') {
-      if (_selectedDivision != null) assignedDivisions = [_selectedDivision!];
-      if (_selectedZone != null) parentZone = _selectedZone;
+      if (_selectedZone == null || _selectedDivision == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select Zone and Division')));
+        return;
+      }
+      assignedDivisions = [_selectedDivision!];
+      parentZone = _selectedZone;
     } else if (['Yard Administrator', 'Shunting Supervisor', 'Shunter'].contains(_selectedDesignation)) {
-      if (_selectedYard != null) assignedYards = [_selectedYard!];
+      if (_selectedYard == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a Yard. If none exist, ask your Zone/Division Admin to create one first.')));
+        return;
+      }
+      assignedYards = [_selectedYard!];
     }
 
     final result = await ApiService.registerUser(
@@ -331,6 +351,29 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ],
 
                   if (['Yard Administrator', 'Shunting Supervisor', 'Shunter'].contains(_selectedDesignation)) ...[
+                    if (_selectedDivision != null && _stationsForSelectedDivision.isEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.orange.withValues(alpha: 0.4)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.info_outline, color: Colors.orange, size: 18),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'No yards created in this division yet. Please ask your Zone or Division Administrator to create a yard first.',
+                                style: TextStyle(fontSize: 12, color: Colors.orange),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     _buildLabel('Station'),
                     DropdownButtonFormField<String>(
                       decoration: const InputDecoration(hintText: 'Select Station'),

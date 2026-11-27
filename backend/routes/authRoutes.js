@@ -47,7 +47,7 @@ router.get('/users', verifyToken, requireRole('super_admin', 'zone_admin', 'divi
 // @route   PUT /api/auth/users/:id/toggle-active
 // @desc    Activate or deactivate a user
 // @access  Private (Super Admin, Zone Admin)
-router.put('/users/:id/toggle-active', verifyToken, requireRole('super_admin', 'zone_admin'), authController.toggleUserActive);
+router.put('/users/:id/toggle-active', verifyToken, requireRole('super_admin', 'zone_admin', 'division_admin', 'yard_admin', 'supervisor'), authController.toggleUserActive);
 
 // @route   DELETE /api/auth/users/:id/zone/:zoneName
 // @desc    Remove zone assignment from a user

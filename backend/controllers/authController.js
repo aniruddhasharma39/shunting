@@ -465,22 +465,25 @@ exports.toggleUserActive = async (req, res) => {
       return res.status(400).json({ message: 'You cannot deactivate your own account.' });
     }
 
-    // Role Hierarchy check for yard_admin
-    if (req.user.role === 'yard_admin') {
-      const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
-      if (targetUserCheck.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-      if (!['supervisor', 'shunter'].includes(targetUserCheck.rows[0].role)) {
-        return res.status(403).json({ message: 'Forbidden: You do not have permission to manage this user role.' });
-      }
-    }
+    // Immediate upper-level + Super Admin approval hierarchy
+    const allowedTargetRoles = {
+      super_admin: ['zone_admin', 'division_admin', 'yard_admin', 'supervisor', 'shunter'],
+      zone_admin: ['division_admin'],
+      division_admin: ['yard_admin'],
+      yard_admin: ['supervisor', 'shunter'],
+      supervisor: ['shunter'],
+    };
 
-    // Role Hierarchy check for zone_admin
-    if (req.user.role === 'zone_admin') {
-      const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
-      if (targetUserCheck.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-      if (['super_admin', 'zone_admin'].includes(targetUserCheck.rows[0].role)) {
-        return res.status(403).json({ message: 'Forbidden: You do not have permission to manage this user role.' });
-      }
+    const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
+    if (targetUserCheck.rows.length === 0) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+    const targetRole = targetUserCheck.rows[0].role;
+    const allowed = allowedTargetRoles[req.user.role] || [];
+    if (!allowed.includes(targetRole)) {
+      return res.status(403).json({
+        message: 'Forbidden: Only the immediate upper-level administrator or Super Admin can approve/manage this role.',
+      });
     }
 
     const result = await db.query(
@@ -513,22 +516,25 @@ exports.deleteUser = async (req, res) => {
       return res.status(400).json({ message: 'You cannot delete your own account.' });
     }
 
-    // Role Hierarchy check for yard_admin
-    if (req.user.role === 'yard_admin') {
-      const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
-      if (targetUserCheck.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-      if (!['supervisor', 'shunter'].includes(targetUserCheck.rows[0].role)) {
-        return res.status(403).json({ message: 'Forbidden: You do not have permission to manage this user role.' });
-      }
-    }
+    // Immediate upper-level + Super Admin approval hierarchy
+    const allowedTargetRoles = {
+      super_admin: ['zone_admin', 'division_admin', 'yard_admin', 'supervisor', 'shunter'],
+      zone_admin: ['division_admin'],
+      division_admin: ['yard_admin'],
+      yard_admin: ['supervisor', 'shunter'],
+      supervisor: ['shunter'],
+    };
 
-    // Role Hierarchy check for zone_admin
-    if (req.user.role === 'zone_admin') {
-      const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
-      if (targetUserCheck.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-      if (['super_admin', 'zone_admin'].includes(targetUserCheck.rows[0].role)) {
-        return res.status(403).json({ message: 'Forbidden: You do not have permission to manage this user role.' });
-      }
+    const targetUserCheck = await db.query('SELECT role FROM users WHERE id = $1', [id]);
+    if (targetUserCheck.rows.length === 0) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+    const targetRole = targetUserCheck.rows[0].role;
+    const allowed = allowedTargetRoles[req.user.role] || [];
+    if (!allowed.includes(targetRole)) {
+      return res.status(403).json({
+        message: 'Forbidden: Only the immediate upper-level administrator or Super Admin can approve/manage this role.',
+      });
     }
 
     const result = await db.query(
