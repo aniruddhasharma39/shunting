@@ -247,7 +247,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Live Operations & Sessions',
+                  'Live Operations',
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -291,8 +291,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
             labelColor: Colors.cyanAccent,
             unselectedLabelColor: Colors.white60,
             tabs: [
-              Tab(icon: Icon(Icons.stream), text: 'LIVE OPERATIONS & PAIRING'),
-              Tab(icon: Icon(Icons.history), text: 'SESSION HISTORY'),
+              Tab(icon: Icon(Icons.stream), text: 'LIVE PAIRING'),
+              Tab(icon: Icon(Icons.history), text: 'HISTORY'),
             ],
           ),
         ),
@@ -599,15 +599,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
                                             Text('20m+', style: TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white.withValues(alpha: 0.05),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: const Text('Sensor: Ultrasonic echo return', style: TextStyle(color: Colors.white38, fontSize: 8.5)),
-                                        ),
                                       ],
                                     ),
                                   ),
@@ -657,42 +648,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                                             Text('15+', style: TextStyle(color: Colors.redAccent, fontSize: 9, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white.withValues(alpha: 0.05),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: const Text('Computed: Doppler Δd / Δt', style: TextStyle(color: Colors.white38, fontSize: 8.5)),
-                                        ),
                                       ],
                                     ),
                                   ),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 12),
-                            // Telemetry & Speed Calculation Logic Info Banner
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.04),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.white10),
-                              ),
-                              child: const Row(
-                                children: [
-                                  Icon(Icons.info_outline, size: 14, color: Color(0xFF38BDF8)),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'How Speed is Sensed: Dynamically computed at 10Hz by onboard STM32 DSP via distance delta over time intervals (Δd / Δt). Distance is ultrasonic echo duration from Dead End Device.',
-                                      style: TextStyle(color: Colors.white70, fontSize: 10, height: 1.3),
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ],
                         ),
@@ -772,24 +732,24 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
                       const SizedBox(height: 16),
 
-                      // 3. Operational Info Grid (Pilot, Speed, Yard, Shift)
+                      // 3. Operational Info Grid (Pilot, Yard & Line)
                       Row(
                         children: [
                           Expanded(
                             child: _buildInfoTile(
-                              icon: Icons.speed,
-                              iconColor: Colors.purpleAccent,
-                              label: 'Approach Speed',
-                              value: session['speed'] ?? '0.0 km/h',
+                              icon: Icons.person,
+                              iconColor: Colors.lightBlueAccent,
+                              label: 'Loco Pilot',
+                              value: session['holder'] ?? 'Unassigned',
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: _buildInfoTile(
-                              icon: Icons.person,
-                              iconColor: Colors.lightBlueAccent,
-                              label: 'Loco Pilot (Holder)',
-                              value: session['holder'] ?? 'Rajesh Kumar',
+                              icon: Icons.location_on,
+                              iconColor: Colors.orangeAccent,
+                              label: 'Yard & Pit Line',
+                              value: '${session['yard'] ?? 'Unassigned'} • ${session['line'] ?? 'Unassigned'}',
                             ),
                           ),
                         ],
@@ -797,15 +757,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          Expanded(
-                            child: _buildInfoTile(
-                              icon: Icons.location_on,
-                              iconColor: Colors.orangeAccent,
-                              label: 'Yard & Pit Line',
-                              value: '${session['yard']} | ${session['line']}',
-                            ),
-                          ),
-                          const SizedBox(width: 12),
                           Expanded(
                             child: _buildInfoTile(
                               icon: Icons.access_time,

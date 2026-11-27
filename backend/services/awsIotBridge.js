@@ -146,8 +146,9 @@ class AwsIotBridge {
     deviceId = deviceId || 'UNKNOWN';
 
     // Extract common metrics
-    const battery = payloadObj.battery_pct ?? payloadObj.battery_level ?? payloadObj.battery ?? null;
-    const signal = payloadObj.gsm_rssi ?? payloadObj.signal_rssi ?? payloadObj.signal ?? null;
+    const diagnostics = payloadObj.diagnostics || {};
+    const battery = diagnostics.battery_pct ?? payloadObj.battery_pct ?? payloadObj.battery_level ?? payloadObj.battery ?? null;
+    const signal = diagnostics.gsm_rssi ?? payloadObj.gsm_rssi ?? payloadObj.signal_rssi ?? payloadObj.signal ?? null;
     const lat = payloadObj.latitude ?? payloadObj.lat ?? null;
     const lng = payloadObj.longitude ?? payloadObj.lng ?? null;
     const distanceCm = payloadObj.distance_cm ?? (payloadObj.distance ? Math.round(Number(payloadObj.distance) * 100) : null);
@@ -203,33 +204,110 @@ class AwsIotBridge {
     });
   }
 
+  splitDevicePrefix(deviceId) {
+    const m = String(deviceId || '').match(/^(.*-)?(RX-\d+|TX-\d+|DE-\d+|LD-\d+)$/);
+    return m ? { prefix: m[1] || '', base: m[2] } : { prefix: '', base: String(deviceId || '') };
+  }
+
   derivePairedDevice(deviceId, payload) {
     if (payload.paired_tx_id) return payload.paired_tx_id;
     if (payload.paired_rx_id) return payload.paired_rx_id;
     if (payload.paired_device) return payload.paired_device;
 
+    const { prefix, base } = this.splitDevicePrefix(deviceId);
     const readings = payload.readings || {};
-    const selectedTargetId = readings.selected_target_id || payload.selected_target_id;
-    if (selectedTargetId && selectedTargetId > 0) {
-      if (deviceId.startsWith('RX-') || deviceId.startsWith('LD-')) {
-        return `TX-${String(selectedTargetId).padStart(2, '0')}`;
+    const selectedTargetId = Number(readings.selected_target_id ?? payload.selected_target_id ?? 0);
+    if (selectedTargetId > 0) {
+      const targetNum = String(selectedTargetId).padStart(2, '0');
+      if (base.startsWith('RX-') || base.startsWith('LD-')) {
+        return `${prefix}TX-${targetNum}`;
       } else {
-        return `RX-${String(selectedTargetId).padStart(2, '0')}`;
+        return `${prefix}RX-${targetNum}`;
       }
     }
 
-    if (deviceId.startsWith('TX-') || deviceId.startsWith('DE-')) {
-      const num = deviceId.split('-')[1];
-      return `RX-${num}`;
-    } else if (deviceId.startsWith('RX-') || deviceId.startsWith('LD-')) {
-      const num = deviceId.split('-')[1];
-      return `TX-${num}`;
-    } else if (deviceId.startsWith('TX')) {
-      return deviceId.replace('TX', 'RX');
-    } else if (deviceId.startsWith('RX')) {
-      return deviceId.replace('RX', 'TX');
+    if (base.startsWith('TX-') || base.startsWith('DE-')) {
+      return `${prefix}RX-${base.split('-')[1]}`;
+    } else if (base.startsWith('RX-') || base.startsWith('LD-')) {
+      return `${prefix}TX-${base.split('-')[1]}`;
+    } else if (base.startsWith('TX')) {
+      return `${prefix}${base.replace('TX', 'RX')}`;
+    } else if (base.startsWith('RX')) {
+      return `${prefix}${base.replace('RX', 'TX')}`;
     }
-    return deviceId.startsWith('RX') ? 'TX-01' : 'RX-01';
+    return base.startsWith('RX') ? `${prefix}TX-01` : `${prefix}RX-01`;
+  }
+
+  isPairingActive(payload, distanceCm) {
+    const diagnostics = payload.diagnostics || {};
+    const readings = payload.readings || {};
+    const selectedTargetId = Number(readings.selected_target_id ?? payload.selected_target_id ?? 0);
+    const hasExplicitPairing = Boolean(payload.paired_tx_id || payload.paired_rx_id || payload.paired_device);
+    const isTrustedPairEvent = payload.event === 'PAIR_START';
+    const isHardwarePaired =
+      selectedTargetId > 0 &&
+      (diagnostics.link_state === 'CONNECTED' || distanceCm != null);
+    return hasExplicitPairing || isTrustedPairEvent || isHardwarePaired;
+  }
+
+  async createLiveSession({ rxId, txId, distanceCm = null, initialPoint = null }) {
+    let empName = null;
+    let empIdNum = null;
+    let yardId = null;
+    let lineId = null;
+
+    try {
+      const activeAssignment = await db.query(`
+        SELECT 
+          d.yard_id, 
+          d.assigned_line_id, 
+          u.full_name, 
+          u.employee_id
+        FROM devices d
+        LEFT JOIN device_assignments da ON d.id = da.device_id AND da.returned_at IS NULL
+        LEFT JOIN users u ON da.employee_id = u.id
+        WHERE d.device_code = $1 OR d.id::text = $1 OR d.device_code = $2
+        ORDER BY da.issued_at DESC NULLS LAST LIMIT 1
+      `, [rxId, txId]);
+
+      if (activeAssignment.rows.length > 0) {
+        yardId = activeAssignment.rows[0].yard_id;
+        lineId = activeAssignment.rows[0].assigned_line_id;
+        empName = activeAssignment.rows[0].full_name;
+        empIdNum = activeAssignment.rows[0].employee_id;
+      }
+    } catch (err) {
+      console.error("[AWS IoT] Failed to fetch Loco Pilot assignment:", err.message);
+    }
+
+    let sessionNum = 'S-UNKNOWN';
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const countRes = await db.query(`SELECT COUNT(*) FROM shunting_sessions WHERE session_number LIKE $1`, [`S-${todayStr}%`]);
+      const count = parseInt(countRes.rows[0].count, 10) + 1;
+      sessionNum = `S-${todayStr}${String(count).padStart(4, '0')}`;
+    } catch (err) {
+      console.error("[AWS IoT] Failed to generate session number:", err.message);
+    }
+
+    const trajectoryJson = initialPoint ? JSON.stringify([initialPoint]) : '[]';
+    await db.query(`
+      INSERT INTO shunting_sessions (
+        session_number, session_code, ld_code, rx_device_id, de_code, tx_device_id,
+        employee_name, employee_id_number, yard_id, line_id,
+        session_start, start_time, session_status, status,
+        final_distance_cm, final_placement_distance, minimum_distance,
+        distance_trajectory, created_at, updated_at
+      ) VALUES (
+        $1, $1, $2, $2, $3, $3,
+        $4, $5, $6, $7,
+        NOW(), NOW(), 'LIVE', 'LIVE',
+        $8::numeric, CASE WHEN $8::numeric IS NOT NULL THEN $8::numeric / 100.0 ELSE NULL END,
+        CASE WHEN $8::numeric IS NOT NULL THEN $8::numeric / 100.0 ELSE NULL END,
+        $9::jsonb, NOW(), NOW()
+      )
+    `, [sessionNum, rxId, txId, empName, empIdNum, yardId, lineId, distanceCm, trajectoryJson]);
+    console.log(`🚂 [SHUTTLE SESSION START] ${sessionNum} Paired: ${rxId} <--> ${txId} (Pilot: ${empName || 'Unassigned'})`);
   }
 
   async processSessionAndPersist(deviceId, topic, payload, battery, signal, lat, lng, distanceCm, speedKmh) {
@@ -292,8 +370,10 @@ class AwsIotBridge {
       // 3. HARDWARE SESSION & PAIRING STATE MACHINE
       // =========================================================================
       const pairedDevice = this.derivePairedDevice(deviceId, payload);
-      const rxId = (deviceId.startsWith('RX') || deviceId.startsWith('LD')) ? deviceId : pairedDevice;
-      const txId = (deviceId.startsWith('TX') || deviceId.startsWith('DE')) ? deviceId : pairedDevice;
+      const { base: baseDeviceId } = this.splitDevicePrefix(deviceId);
+      const isRxDevice = baseDeviceId.startsWith('RX') || baseDeviceId.startsWith('LD');
+      const rxId = isRxDevice ? deviceId : pairedDevice;
+      const txId = !isRxDevice ? deviceId : pairedDevice;
 
       if (topic.includes('/status') || ['PAIR_START', 'PAIR_END', 'UNEXPECTED_DISCONNECT'].includes(payload.event)) {
         const eventType = payload.event;
@@ -308,63 +388,10 @@ class AwsIotBridge {
           );
 
           if (existing.rows.length === 0) {
-            // Only trust explicit pairing fields, NOT selected_target_id (which is a factory default like 11)
-            const hasRealPairing = Boolean(payload.paired_tx_id || payload.paired_rx_id || payload.paired_device);
-            const isTrustedPairEvent = (eventType === 'PAIR_START');
-
-            if (!hasRealPairing && !isTrustedPairEvent) {
+            if (!this.isPairingActive(payload, distanceCm)) {
               console.log(`[AWS IoT] Ignored ghost session: ${rxId} - no real pairing evidence.`);
             } else {
-              // 1. Fetch active Loco Pilot assignment for this device
-              let empName = null;
-              let empIdNum = null;
-              let yardId = null;
-              let lineId = null;
-
-              try {
-                const activeAssignment = await db.query(`
-                  SELECT 
-                    d.yard_id, 
-                    d.assigned_line_id, 
-                    u.full_name, 
-                    u.employee_id
-                  FROM devices d
-                  LEFT JOIN device_assignments da ON d.id = da.device_id AND da.returned_at IS NULL
-                  LEFT JOIN users u ON da.employee_id = u.id
-                  WHERE d.device_code = $1 OR d.id::text = $1
-                  ORDER BY da.issued_at DESC LIMIT 1
-                `, [rxId]);
-
-                if (activeAssignment.rows.length > 0) {
-                  yardId = activeAssignment.rows[0].yard_id;
-                  lineId = activeAssignment.rows[0].assigned_line_id;
-                  empName = activeAssignment.rows[0].full_name;
-                  empIdNum = activeAssignment.rows[0].employee_id;
-                }
-              } catch (err) {
-                console.error("[AWS IoT] Failed to fetch Loco Pilot assignment:", err.message);
-              }
-
-              // 2. Generate Session Number: S-YYYYMMDD0001
-              let sessionNum = 'S-UNKNOWN';
-              try {
-                const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-                const countRes = await db.query(`SELECT COUNT(*) FROM shunting_sessions WHERE session_number LIKE $1`, [`S-${todayStr}%`]);
-                const count = parseInt(countRes.rows[0].count, 10) + 1;
-                sessionNum = `S-${todayStr}${String(count).padStart(4, '0')}`;
-              } catch (err) {
-                console.error("[AWS IoT] Failed to generate session number:", err.message);
-              }
-
-              // 3. Insert session with Loco Pilot details & Session Number
-              await db.query(`
-                INSERT INTO shunting_sessions (
-                  session_number, ld_code, rx_device_id, de_code, tx_device_id,
-                  employee_name, employee_id_number, yard_id, line_id,
-                  session_start, start_time, session_status, status, distance_trajectory, created_at, updated_at
-                ) VALUES ($1, $2, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW(), 'LIVE', 'LIVE', '[]'::jsonb, NOW(), NOW())
-              `, [sessionNum, rxId, txId, empName, empIdNum, yardId, lineId]);
-              console.log(`🚂 [SHUTTLE SESSION START] ${sessionNum} Paired: ${rxId} <--> ${txId} (Pilot: ${empName || 'Unassigned'})`);
+              await this.createLiveSession({ rxId, txId });
             }
           } else if (lastDistCm != null) {
             const point = JSON.stringify({ t: Date.now(), d_cm: lastDistCm, speed_kmh: speedKmh || 0.0, battery, signal });
@@ -483,19 +510,13 @@ class AwsIotBridge {
 
         // If no active shunting session exists yet, auto-create one when distance streaming begins
         if (updateRes.rowCount === 0) {
-          // Only trust explicit pairing fields, NOT selected_target_id (factory default)
-          const hasRealPairing = Boolean(payload.paired_tx_id || payload.paired_rx_id || payload.paired_device);
-          const isTrustedPairEvent = (payload.event === 'PAIR_START');
-          
-          if (hasRealPairing || isTrustedPairEvent) {
-            await db.query(`
-              INSERT INTO shunting_sessions (
-                ld_code, rx_device_id, de_code, tx_device_id,
-                session_start, start_time, session_status, status, final_distance_cm, final_placement_distance,
-                minimum_distance, distance_trajectory, created_at, updated_at
-              ) VALUES ($1, $1, $2, $2, NOW(), NOW(), 'LIVE', 'LIVE', $3::numeric, $3::numeric / 100.0, $3::numeric / 100.0, $4::jsonb, NOW(), NOW())
-            `, [rxId, txId, distanceCm, JSON.stringify([JSON.parse(point)])]);
-            console.log(`🚂 [SHUTTLE SESSION AUTO-START] Streaming from ${rxId} <--> ${txId}`);
+          if (this.isPairingActive(payload, distanceCm)) {
+            await this.createLiveSession({
+              rxId,
+              txId,
+              distanceCm,
+              initialPoint: JSON.parse(point)
+            });
           }
         }
       }

@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { createYard, getYards, addYardLine, getYardLines, assignYardToUser, removeYardAssignment, deleteYard, deleteYardLine } = require('../controllers/yardController');
+const { createYard, getYards, getPublicHierarchy, addYardLine, getYardLines, assignYardToUser, removeYardAssignment, deleteYard, deleteYardLine } = require('../controllers/yardController');
 const { verifyToken: protect } = require('../middleware/authMiddleware');
+
+router.get('/public-hierarchy', getPublicHierarchy);
 
 router.route('/')
   .get(protect, getYards)

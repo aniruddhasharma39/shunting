@@ -72,6 +72,15 @@ const getSessions = async (req, res) => {
       WHERE (is_disabled IS NULL OR is_disabled = FALSE)
     `);
     const knownDeviceIds = new Set(knownDevicesRes.rows.map(r => r.device_id));
+    const isKnownDevice = (devId) => {
+      if (!devId) return false;
+      if (knownDeviceIds.size === 0 || knownDeviceIds.has(devId)) return true;
+      // Match bare codes (e.g. RX-03) against prefixed Thing names (e.g. NWR-JPR-KWP-RX-03)
+      for (const known of knownDeviceIds) {
+        if (known.endsWith(`-${devId}`) || devId.endsWith(`-${known}`)) return true;
+      }
+      return false;
+    };
 
     const mappedSessions = [];
     const seenLdDevices = new Set();
@@ -176,7 +185,7 @@ const getSessions = async (req, res) => {
       const ldDev = s.ld_device;
       const deDev = s.de_device;
       
-      if (!ldDev || (knownDeviceIds.size > 0 && !knownDeviceIds.has(ldDev))) {
+      if (!isKnownDevice(ldDev)) {
         continue; // Skip sessions referencing non-existent devices
       }
 
@@ -498,9 +507,9 @@ const getSessionDetailsWithLogs = async (req, res) => {
         distance_display: `${distM.toFixed(2)}m`,
         speed_kmh: grp.startPt.speed,
         speed_display: `${Number(grp.startPt.speed).toFixed(1)} km/h`,
-        rx_battery: grp.startPt.battery !== null ? `${grp.startPt.battery}%` : '--',
-        tx_battery: grp.startPt.battery !== null ? `${grp.startPt.battery}%` : '--',
-        signal_rssi: `${grp.startPt.signal} dBm`,
+        rx_battery: (grp.startPt.battery !== null && grp.startPt.battery !== 0) ? `${grp.startPt.battery}%` : '--',
+        tx_battery: (grp.startPt.battery !== null && grp.startPt.battery !== 0) ? `${grp.startPt.battery}%` : '--',
+        signal_rssi: (grp.startPt.signal !== null && grp.startPt.signal !== 0) ? `${grp.startPt.signal} dBm` : '--',
         safety_status: safetyStatus
       });
     });

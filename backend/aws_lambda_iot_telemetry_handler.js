@@ -15,37 +15,138 @@
  */
 
 const { Client } = require('pg');
+let isHttpRequest = () => false;
+let handleRead = null;
+try {
+  ({ isHttpRequest, handleRead } = require('./read_branch'));
+} catch (_) {}
+
+function splitDevicePrefix(deviceId) {
+  const m = String(deviceId || '').match(/^(.*-)?(RX-\d+|TX-\d+|DE-\d+|LD-\d+)$/);
+  return m ? { prefix: m[1] || '', base: m[2] } : { prefix: '', base: String(deviceId || '') };
+}
 
 function derivePairedDevice(deviceId, payload) {
   if (payload.paired_tx_id) return payload.paired_tx_id;
   if (payload.paired_rx_id) return payload.paired_rx_id;
   if (payload.paired_device) return payload.paired_device;
 
+  const { prefix, base } = splitDevicePrefix(deviceId);
   const readings = payload.readings || {};
-  const selectedTargetId = readings.selected_target_id || payload.selected_target_id;
-  if (selectedTargetId && selectedTargetId > 0) {
-    if (deviceId.startsWith('RX-') || deviceId.startsWith('LD-')) {
-      return `TX-${String(selectedTargetId).padStart(2, '0')}`;
-    } else {
-      return `RX-${String(selectedTargetId).padStart(2, '0')}`;
+  const selectedTargetId = Number(readings.selected_target_id ?? payload.selected_target_id ?? 0);
+  if (selectedTargetId > 0) {
+    const targetNum = String(selectedTargetId).padStart(2, '0');
+    if (base.startsWith('RX-') || base.startsWith('LD-')) {
+      return `${prefix}TX-${targetNum}`;
     }
+    return `${prefix}RX-${targetNum}`;
   }
 
-  if (deviceId.startsWith('TX-') || deviceId.startsWith('DE-')) {
-    const num = deviceId.split('-')[1];
-    return `RX-${num}`;
-  } else if (deviceId.startsWith('RX-') || deviceId.startsWith('LD-')) {
-    const num = deviceId.split('-')[1];
-    return `TX-${num}`;
-  } else if (deviceId.startsWith('TX')) {
-    return deviceId.replace('TX', 'RX');
-  } else if (deviceId.startsWith('RX')) {
-    return deviceId.replace('RX', 'TX');
+  if (base.startsWith('TX-') || base.startsWith('DE-')) {
+    return `${prefix}RX-${base.split('-')[1]}`;
+  } else if (base.startsWith('RX-') || base.startsWith('LD-')) {
+    return `${prefix}TX-${base.split('-')[1]}`;
+  } else if (base.startsWith('TX')) {
+    return `${prefix}${base.replace('TX', 'RX')}`;
+  } else if (base.startsWith('RX')) {
+    return `${prefix}${base.replace('RX', 'TX')}`;
   }
-  return deviceId.startsWith('RX') ? 'TX-01' : 'RX-01';
+  return base.startsWith('RX') ? `${prefix}TX-01` : `${prefix}RX-01`;
+}
+
+function isPairingActive(event, distanceCm) {
+  const diagnostics = event.diagnostics || {};
+  const readings = event.readings || {};
+  const selectedTargetId = Number(readings.selected_target_id ?? event.selected_target_id ?? 0);
+  const hasExplicitPairing = Boolean(event.paired_tx_id || event.paired_rx_id || event.paired_device);
+  const isTrustedPairEvent = event.event === 'PAIR_START';
+  const isHardwarePaired =
+    selectedTargetId > 0 &&
+    (diagnostics.link_state === 'CONNECTED' || distanceCm != null);
+  return hasExplicitPairing || isTrustedPairEvent || isHardwarePaired;
+}
+
+async function resolveDeviceId(client, rawDeviceId) {
+  const { prefix, base } = splitDevicePrefix(rawDeviceId);
+  if (!prefix) return rawDeviceId;
+  try {
+    const res = await client.query(
+      'SELECT device_id FROM device_registry WHERE device_id = $1 OR device_id = $2 LIMIT 1',
+      [rawDeviceId, base]
+    );
+    if (res.rows.length > 0) return res.rows[0].device_id;
+  } catch (_) {}
+  return base;
+}
+
+async function createLiveSession(client, { rxId, txId, distanceCm = null, initialPoint = null }) {
+  let empName = null;
+  let empIdNum = null;
+  let yardId = null;
+  let lineId = null;
+
+  try {
+    const activeAssignment = await client.query(`
+      SELECT 
+        d.yard_id, 
+        d.assigned_line_id, 
+        u.full_name, 
+        u.employee_id
+      FROM devices d
+      LEFT JOIN device_assignments da ON d.id = da.device_id AND da.returned_at IS NULL
+      LEFT JOIN users u ON da.employee_id = u.id
+      WHERE d.device_code = $1 OR d.id::text = $1 OR d.device_code = $2
+      ORDER BY da.issued_at DESC NULLS LAST LIMIT 1
+    `, [rxId, txId]);
+
+    if (activeAssignment.rows.length > 0) {
+      yardId = activeAssignment.rows[0].yard_id;
+      lineId = activeAssignment.rows[0].assigned_line_id;
+      empName = activeAssignment.rows[0].full_name;
+      empIdNum = activeAssignment.rows[0].employee_id;
+    }
+  } catch (err) {
+    console.error('[Lambda] Failed to fetch Loco Pilot assignment:', err.message);
+  }
+
+  let sessionNum = 'S-UNKNOWN';
+  try {
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const countRes = await client.query(
+      'SELECT COUNT(*) FROM shunting_sessions WHERE session_number LIKE $1',
+      [`S-${todayStr}%`]
+    );
+    const count = parseInt(countRes.rows[0].count, 10) + 1;
+    sessionNum = `S-${todayStr}${String(count).padStart(4, '0')}`;
+  } catch (err) {
+    console.error('[Lambda] Failed to generate session number:', err.message);
+  }
+
+  const trajectoryJson = initialPoint ? JSON.stringify([initialPoint]) : '[]';
+  await client.query(`
+    INSERT INTO shunting_sessions (
+      session_number, session_code, ld_code, rx_device_id, de_code, tx_device_id,
+      employee_name, employee_id_number, yard_id, line_id,
+      session_start, start_time, session_status, status,
+      final_distance_cm, final_placement_distance, minimum_distance,
+      distance_trajectory, created_at, updated_at
+    ) VALUES (
+      $1, $1, $2, $2, $3, $3,
+      $4, $5, $6, $7,
+      NOW(), NOW(), 'LIVE', 'LIVE',
+      $8::numeric, CASE WHEN $8::numeric IS NOT NULL THEN $8::numeric / 100.0 ELSE NULL END,
+      CASE WHEN $8::numeric IS NOT NULL THEN $8::numeric / 100.0 ELSE NULL END,
+      $9::jsonb, NOW(), NOW()
+    )
+  `, [sessionNum, rxId, txId, empName, empIdNum, yardId, lineId, distanceCm, trajectoryJson]);
+  console.log(`[Lambda] Session Started: ${sessionNum} Paired: ${rxId} <--> ${txId} (Pilot: ${empName || 'Unassigned'})`);
 }
 
 exports.handler = async (event, context) => {
+  // Tablet / browser calls arrive over the Function URL: serve them from the
+  // read branch. AWS IoT Rule events fall through to the ingestion code below.
+  if (isHttpRequest(event) && handleRead) return handleRead(event);
+
   console.log('Incoming AWS IoT Telemetry Event:', JSON.stringify(event, null, 2));
 
   // Extract Device ID
@@ -64,11 +165,7 @@ exports.handler = async (event, context) => {
     return { statusCode: 400, body: 'Missing deviceId' };
   }
 
-  // Normalize device ID by extracting the base device code (e.g. RX-05, TX-14) from complex AWS IoT Thing names (e.g. SHN-NWR-JP-KWP-RX-05)
-  const match = deviceId.match(/(RX-\d+|TX-\d+|DE-\d+|LD-\d+)$/);
-  if (match) {
-    deviceId = match[1];
-  }
+  const rawDeviceId = deviceId;
 
   // Extract metrics
   const diagnostics = event.diagnostics || {};
@@ -103,6 +200,10 @@ exports.handler = async (event, context) => {
   try {
     await client.connect();
 
+    deviceId = await resolveDeviceId(client, rawDeviceId);
+    const { base: baseDeviceId } = splitDevicePrefix(deviceId);
+    const resolvedProductType = event.productType || event.product_type || (baseDeviceId.startsWith('TX') ? 'TRANSMITTER' : 'RECEIVER');
+
     // 1. Insert Polling Log into device_telemetry
     const telemetryInsertSql = `
       INSERT INTO device_telemetry (
@@ -136,14 +237,15 @@ exports.handler = async (event, context) => {
         last_reading_timestamp = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP;
     `;
-    await client.query(registryUpsertSql, [deviceId, productType]);
+    await client.query(registryUpsertSql, [deviceId, resolvedProductType]);
 
     // 3. HARDWARE SESSION & PAIRING STATE MACHINE
     const eventType = event.event;
     const status = event.status;
     const pairedDevice = derivePairedDevice(deviceId, event);
-    const rxId = (deviceId.startsWith('RX') || deviceId.startsWith('LD')) ? deviceId : pairedDevice;
-    const txId = (deviceId.startsWith('TX') || deviceId.startsWith('DE')) ? deviceId : pairedDevice;
+    const isRxDevice = baseDeviceId.startsWith('RX') || baseDeviceId.startsWith('LD');
+    const rxId = isRxDevice ? deviceId : pairedDevice;
+    const txId = !isRxDevice ? deviceId : pairedDevice;
 
     if (topic.includes('/status') || ['PAIR_START', 'PAIR_END', 'UNEXPECTED_DISCONNECT'].includes(eventType)) {
       if (eventType === 'PAIR_START' || status === 'PAIRED') {
@@ -153,63 +255,10 @@ exports.handler = async (event, context) => {
         );
 
         if (existing.rows.length === 0) {
-          // Only trust explicit pairing fields, NOT selected_target_id (factory default like 11)
-          const hasRealPairing = Boolean(event.paired_tx_id || event.paired_rx_id || event.paired_device);
-          const isTrustedPairEvent = (eventType === 'PAIR_START');
-
-          if (!hasRealPairing && !isTrustedPairEvent) {
+          if (!isPairingActive(event, distanceCm)) {
             console.log(`[Lambda] Ignored ghost session: ${rxId} - no real pairing evidence.`);
           } else {
-            // 1. Fetch active Loco Pilot assignment for this device
-            let empName = null;
-            let empIdNum = null;
-            let yardId = null;
-            let lineId = null;
-
-            try {
-              const activeAssignment = await client.query(`
-                SELECT 
-                  d.yard_id, 
-                  d.assigned_line_id, 
-                  u.full_name, 
-                  u.employee_id
-                FROM devices d
-                LEFT JOIN device_assignments da ON d.id = da.device_id AND da.returned_at IS NULL
-                LEFT JOIN users u ON da.employee_id = u.id
-                WHERE d.device_code = $1 OR d.id::text = $1
-                ORDER BY da.issued_at DESC LIMIT 1
-              `, [rxId]);
-
-              if (activeAssignment.rows.length > 0) {
-                yardId = activeAssignment.rows[0].yard_id;
-                lineId = activeAssignment.rows[0].assigned_line_id;
-                empName = activeAssignment.rows[0].full_name;
-                empIdNum = activeAssignment.rows[0].employee_id;
-              }
-            } catch (err) {
-              console.error("[Lambda] Failed to fetch Loco Pilot assignment:", err.message);
-            }
-
-            // 2. Generate Session Number: S-YYYYMMDD0001
-            let sessionNum = 'S-UNKNOWN';
-            try {
-              const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-              const countRes = await client.query(`SELECT COUNT(*) FROM shunting_sessions WHERE session_number LIKE $1`, [`S-${todayStr}%`]);
-              const count = parseInt(countRes.rows[0].count, 10) + 1;
-              sessionNum = `S-${todayStr}${String(count).padStart(4, '0')}`;
-            } catch (err) {
-              console.error("[Lambda] Failed to generate session number:", err.message);
-            }
-
-            // 3. Insert session with Loco Pilot details & Session Number
-            await client.query(`
-              INSERT INTO shunting_sessions (
-                session_number, ld_code, rx_device_id, de_code, tx_device_id,
-                employee_name, employee_id_number, yard_id, line_id,
-                session_start, start_time, session_status, status, distance_trajectory, created_at, updated_at
-              ) VALUES ($1, $2, $2, $3, $3, $4, $5, $6, $7, NOW(), NOW(), 'LIVE', 'LIVE', '[]'::jsonb, NOW(), NOW())
-            `, [sessionNum, rxId, txId, empName, empIdNum, yardId, lineId]);
-            console.log(`[Lambda] Session Started: ${sessionNum} Paired: ${rxId} <--> ${txId} (Pilot: ${empName || 'Unassigned'})`);
+            await createLiveSession(client, { rxId, txId });
           }
         }
       } else if (eventType === 'PAIR_END' || status === 'IDLE') {
@@ -285,19 +334,13 @@ exports.handler = async (event, context) => {
       `, [point, distanceCm, txId, rxId]);
 
       if (updateRes.rowCount === 0) {
-        // Only trust explicit pairing fields, NOT selected_target_id (factory default)
-        const hasRealPairing = Boolean(event.paired_tx_id || event.paired_rx_id || event.paired_device);
-        const isTrustedPairEvent = (event.event === 'PAIR_START');
-        
-        if (hasRealPairing || isTrustedPairEvent) {
-          await client.query(`
-            INSERT INTO shunting_sessions (
-              ld_code, rx_device_id, de_code, tx_device_id,
-              session_start, start_time, session_status, status, final_distance_cm, final_placement_distance,
-              minimum_distance, distance_trajectory, created_at, updated_at
-            ) VALUES ($1, $1, $2, $2, NOW(), NOW(), 'LIVE', 'LIVE', $3::numeric, $3::numeric / 100.0, $3::numeric / 100.0, $4::jsonb, NOW(), NOW())
-          `, [rxId, txId, distanceCm, JSON.stringify([JSON.parse(point)])]);
-          console.log(`[Lambda] Auto-created live session: ${rxId} <--> ${txId}`);
+        if (isPairingActive(event, distanceCm)) {
+          await createLiveSession(client, {
+            rxId,
+            txId,
+            distanceCm,
+            initialPoint: JSON.parse(point)
+          });
         }
       }
     }

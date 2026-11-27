@@ -663,6 +663,7 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
 
   void _showYardForm() {
     final nameController = TextEditingController();
+    final stationController = TextEditingController();
     String? selectedZone;
     String? selectedDivision;
     bool isSubmitting = false;
@@ -794,12 +795,32 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                         ),
 
                         const SizedBox(height: 16),
-                        // 3. Yard Name
+                        // 3. Station
+                        const Row(
+                          children: [
+                            Icon(Icons.train_outlined, size: 16, color: AppTheme.primaryColor),
+                            SizedBox(width: 6),
+                            Text('3. Station *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: stationController,
+                          decoration: InputDecoration(
+                            hintText: 'e.g. Khatipura, Jaipur, Ghorpadi',
+                            filled: true,
+                            fillColor: AppTheme.backgroundColor,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.borderColor)),
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
+                        // 4. Yard Name
                         const Row(
                           children: [
                             Icon(Icons.factory_outlined, size: 16, color: AppTheme.primaryColor),
                             SizedBox(width: 6),
-                            Text('3. Yard Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
+                            Text('4. Yard Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.subtitleColor)),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -826,6 +847,10 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a Railway Division')));
                                 return;
                               }
+                              if (stationController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Station name is required')));
+                                return;
+                              }
                               if (nameController.text.trim().isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yard name is required')));
                                 return;
@@ -835,6 +860,7 @@ class _YardSetupScreenState extends State<YardSetupScreen> {
                                 yardName: nameController.text.trim(),
                                 zone: selectedZone!,
                                 division: selectedDivision!,
+                                location: stationController.text.trim(),
                               );
                               if (mounted) {
                                 if (result['success']) {

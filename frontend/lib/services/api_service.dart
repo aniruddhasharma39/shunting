@@ -38,10 +38,28 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>> fetchPublicHierarchy() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/yards/public-hierarchy'),
+        headers: {'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'message': data['message'] ?? 'Failed to load locations'};
+    } catch (e) {
+      return {'success': false, 'message': 'Network error.'};
+    }
+  }
+
   static Future<Map<String, dynamic>> registerUser({
     required String fullName,
     required String employeeId,
     required String email,
+    String? mobileNumber,
     required String designation,
     required String password,
     bool isAdminCreatingUser = false,
@@ -60,6 +78,7 @@ class ApiService {
           'fullName': fullName,
           'employeeId': employeeId,
           'email': email,
+          if (mobileNumber != null && mobileNumber.isNotEmpty) 'mobileNumber': mobileNumber,
           'designation': designation,
           'password': password,
           'isAdminCreatingUser': isAdminCreatingUser,
