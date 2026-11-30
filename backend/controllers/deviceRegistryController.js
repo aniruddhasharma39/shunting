@@ -343,31 +343,26 @@ const getLiveTelemetry = async (req, res) => {
 
     const result = await db.query(query, params);
 
-    // Get all distinct device IDs from both registry and telemetry for dropdown filter
+    // Get all distinct device IDs from device_registry for dropdown filter and real-time status
     const devicesListResult = await db.query(`
       SELECT 
-        COALESCE(dr.device_id, dt.device_id) AS device_id, 
-        COALESCE(dr.device_name, 'Device ' || COALESCE(dr.device_id, dt.device_id)) AS device_name, 
+        dr.device_id, 
+        COALESCE(dr.device_name, 'Device ' || dr.device_id) AS device_name, 
         COALESCE(dr.product_type, 'DEVICE') AS product_type,
-        dt.max_rec,
+        dr.last_reading_timestamp AS max_rec,
         CASE 
-          WHEN dt.max_rec >= (NOW() - INTERVAL '30 SECONDS') THEN 'ONLINE'
+          WHEN dr.last_reading_timestamp >= (NOW() - INTERVAL '45 SECONDS') THEN 'ONLINE'
           ELSE 'OFFLINE'
         END AS status
-      FROM (
-        SELECT device_id, MAX(recorded_at) AS max_rec
-        FROM device_telemetry
-        GROUP BY device_id
-      ) dt
-      FULL OUTER JOIN device_registry dr ON dt.device_id = dr.device_id
-      ORDER BY device_id ASC
+      FROM device_registry dr
+      ORDER BY dr.device_id ASC
     `);
 
-    // Live count in last 30 seconds
+    // Live count in last 45 seconds from device_registry
     const liveCountResult = await db.query(`
       SELECT COUNT(DISTINCT device_id)::int AS active_devices
-      FROM device_telemetry
-      WHERE recorded_at >= (NOW() - INTERVAL '30 SECONDS')
+      FROM device_registry
+      WHERE last_reading_timestamp >= (NOW() - INTERVAL '45 SECONDS')
     `);
 
     // Merge in-memory sub-second packets from direct AWS IoT MQTT stream
