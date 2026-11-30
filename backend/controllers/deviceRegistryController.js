@@ -52,11 +52,6 @@ const getRegistryDevices = async (req, res) => {
     const { search, product_type, health_status, include_disabled } = req.query;
     const showDisabled = include_disabled === 'true';
 
-    // Ensure is_disabled column exists (idempotent)
-    try {
-      await db.query(`ALTER TABLE device_registry ADD COLUMN IF NOT EXISTS is_disabled BOOLEAN DEFAULT FALSE`);
-    } catch (_) {}
-
     // Join latest telemetry timestamp from device_telemetry and line/yard info
     let query = `
       SELECT 
@@ -85,11 +80,13 @@ const getRegistryDevices = async (req, res) => {
         y.division,
         y.zone
       FROM device_registry dr
-      LEFT JOIN (
-        SELECT device_id, MAX(recorded_at) AS latest_telemetry_time
+      LEFT JOIN LATERAL (
+        SELECT recorded_at AS latest_telemetry_time
         FROM device_telemetry
-        GROUP BY device_id
-      ) dt ON dr.device_id = dt.device_id
+        WHERE device_id = dr.device_id
+        ORDER BY recorded_at DESC
+        LIMIT 1
+      ) dt ON TRUE
       LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
       LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
       WHERE 1=1
@@ -249,11 +246,13 @@ const getRegistryDeviceById = async (req, res) => {
         yl.line_number,
         y.yard_name
       FROM device_registry dr
-      LEFT JOIN (
-        SELECT device_id, MAX(recorded_at) AS latest_telemetry_time
+      LEFT JOIN LATERAL (
+        SELECT recorded_at AS latest_telemetry_time
         FROM device_telemetry
-        GROUP BY device_id
-      ) dt ON dr.device_id = dt.device_id
+        WHERE device_id = dr.device_id
+        ORDER BY recorded_at DESC
+        LIMIT 1
+      ) dt ON TRUE
       LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
       LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
       WHERE dr.device_id = $1 OR dr.id::text = $1`,

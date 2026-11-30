@@ -82,11 +82,13 @@ const getDashboardSummary = async (req, res) => {
         COUNT(CASE WHEN GREATEST(dr.last_reading_timestamp, dt.latest_telemetry_time) >= (NOW() - INTERVAL '45 SECONDS') THEN 1 END)::int AS active_devices,
         COUNT(CASE WHEN GREATEST(dr.last_reading_timestamp, dt.latest_telemetry_time) < (NOW() - INTERVAL '45 SECONDS') OR (dr.last_reading_timestamp IS NULL AND dt.latest_telemetry_time IS NULL) THEN 1 END)::int AS offline_devices
       FROM device_registry dr
-      LEFT JOIN (
-        SELECT device_id, MAX(recorded_at) AS latest_telemetry_time
+      LEFT JOIN LATERAL (
+        SELECT recorded_at AS latest_telemetry_time
         FROM device_telemetry
-        GROUP BY device_id
-      ) dt ON dr.device_id = dt.device_id
+        WHERE device_id = dr.device_id
+        ORDER BY recorded_at DESC
+        LIMIT 1
+      ) dt ON TRUE
       LEFT JOIN yard_lines yl ON dr.assigned_line_id = yl.id
       LEFT JOIN yards y ON COALESCE(dr.yard_id, yl.yard_id) = y.id
       ${whereDr}
