@@ -7,8 +7,10 @@ class AwsIotBridge {
     this.client = null;
     this.isConnected = false;
     this.subscribers = new Set(); // Active SSE / listener callbacks
-    this.recentPackets = []; // In-memory ring buffer for sub-second latency
+    this.recentPackets = []; // In-memory ring buffer for sub-second latency across all devices
     this.maxBufferSize = 100;
+    this.recentPacketsByDevice = new Map(); // Dedicated per-device ring buffers (deviceId -> Array)
+    this.maxPacketsPerDevice = 60; // 60 packets per device (1 minute of dedicated history)
     this.lastRegistryUpdate = new Map(); // In-memory throttle: deviceId -> timestamp
   }
 
@@ -186,10 +188,20 @@ class AwsIotBridge {
       seconds_ago: 0
     };
 
-    // 1. Add to in-memory ring buffer
+    // 1. Add to in-memory global ring buffer
     this.recentPackets.unshift(packetRecord);
     if (this.recentPackets.length > this.maxBufferSize) {
       this.recentPackets.pop();
+    }
+
+    // 1b. Add to dedicated per-device ring buffer (ensures each device keeps its own 60 packets)
+    if (!this.recentPacketsByDevice.has(deviceId)) {
+      this.recentPacketsByDevice.set(deviceId, []);
+    }
+    const deviceBuffer = this.recentPacketsByDevice.get(deviceId);
+    deviceBuffer.unshift(packetRecord);
+    if (deviceBuffer.length > this.maxPacketsPerDevice) {
+      deviceBuffer.pop();
     }
 
     // 2. Broadcast to live SSE subscribers
@@ -569,25 +581,34 @@ class AwsIotBridge {
   }
 
   getLivePackets(topicFilter, deviceId) {
-    return this.recentPackets.filter(p => {
-      if (deviceId && deviceId !== 'ALL' && p.device_id !== deviceId) {
-        return false;
-      }
-      if (topicFilter && topicFilter !== 'devices/#' && topicFilter !== '#') {
-        if (topicFilter.includes('+') || topicFilter.includes('#')) {
-          const regex = new RegExp('^' + topicFilter.replace(/\+/g, '[^/]+').replace(/#/g, '.*') + '$');
-          return regex.test(p.topic);
-        } else {
-          return p.topic === topicFilter;
-        }
-      }
-      return true;
-    });
+    let packets = [];
+    if (deviceId && deviceId !== 'ALL') {
+      packets = this.recentPacketsByDevice.get(deviceId) || [];
+    } else {
+      packets = this.recentPackets;
+    }
+
+    if (!topicFilter || topicFilter === 'devices/#' || topicFilter === '#') {
+      return packets;
+    }
+
+    if (topicFilter.includes('+') || topicFilter.includes('#')) {
+      const regex = new RegExp('^' + topicFilter.replace(/\+/g, '[^/]+').replace(/#/g, '.*') + '$');
+      return packets.filter(p => regex.test(p.topic));
+    } else {
+      return packets.filter(p => p.topic === topicFilter);
+    }
   }
 
   // Fast in-memory lookup for zero-latency mobile telemetry
   getLatestTelemetryForDevices(deviceIds) {
     if (!deviceIds || !deviceIds.length) return null;
+    for (const dId of deviceIds) {
+      const buf = this.recentPacketsByDevice.get(dId);
+      if (buf && buf.length > 0) {
+        return buf[0];
+      }
+    }
     for (const pkt of this.recentPackets) {
       if (deviceIds.includes(pkt.device_id)) {
         return pkt;
