@@ -9,6 +9,7 @@ class AwsIotBridge {
     this.subscribers = new Set(); // Active SSE / listener callbacks
     this.recentPackets = []; // In-memory ring buffer for sub-second latency
     this.maxBufferSize = 100;
+    this.lastRegistryUpdate = new Map(); // In-memory throttle: deviceId -> timestamp
   }
 
   getSignatureKey(key, dateStamp, regionName, serviceName) {
@@ -312,58 +313,71 @@ class AwsIotBridge {
 
   async processSessionAndPersist(deviceId, topic, payload, battery, signal, lat, lng, distanceCm, speedKmh) {
     try {
-      // 1. Insert into device_telemetry
-      await db.query(`
-        INSERT INTO device_telemetry (
-          device_id, topic, payload, battery_level, signal_rssi, latitude, longitude, distance_cm, speed_kmh, recorded_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
-      `, [
-        deviceId,
-        topic,
-        JSON.stringify(payload),
-        battery,
-        signal,
-        lat,
-        lng,
-        distanceCm,
-        speedKmh
-      ]);
+      const isPairing = this.isPairingActive(payload, distanceCm);
+      const hasStatusEvent = topic.includes('/status') || Boolean(payload.event);
 
-      // 2. Upsert into device_registry and capture hardware/firmware specs and sensor configuration
-      const productType = deviceId.startsWith('TX') ? 'TRANSMITTER' : (deviceId.startsWith('RX') ? 'RECEIVER' : 'DEVICE');
-      const hwVer = payload.hardware_version || payload.hw_version || payload.deviceConfig?.hw_version || '1.0';
-      const fwVer = payload.firmware_version || payload.fw_version || payload.deviceConfig?.fw_version || '2.0.0';
-      const sensorsConfig = payload.sensors_config || payload.sensors || payload.deviceConfig?.sensors || null;
+      // 1. Insert into device_telemetry ONLY when paired or when an event occurs (skips millions of idle rows)
+      if (isPairing || hasStatusEvent) {
+        await db.query(`
+          INSERT INTO device_telemetry (
+            device_id, topic, payload, battery_level, signal_rssi, latitude, longitude, distance_cm, speed_kmh, recorded_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+        `, [
+          deviceId,
+          topic,
+          JSON.stringify(payload),
+          battery,
+          signal,
+          lat,
+          lng,
+          distanceCm,
+          speedKmh
+        ]);
+      }
 
-      if (sensorsConfig && Array.isArray(sensorsConfig) && sensorsConfig.length > 0) {
-        await db.query(`
-          INSERT INTO device_registry (
-            device_id, device_name, serial_number, product_type, hardware_version, firmware_version, sensors_config, health_status, last_reading_timestamp, created_at, updated_at
-          ) VALUES (
-            $1, $1, $1, $2, $3, $4, $5::jsonb, 'ONLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-          )
-          ON CONFLICT (device_id) DO UPDATE SET
-            health_status = 'ONLINE',
-            hardware_version = COALESCE(NULLIF($3, '1.0'), device_registry.hardware_version),
-            firmware_version = COALESCE(NULLIF($4, '1.0.0'), device_registry.firmware_version),
-            sensors_config = $5::jsonb,
-            last_reading_timestamp = CURRENT_TIMESTAMP,
-            updated_at = CURRENT_TIMESTAMP
-        `, [deviceId, productType, hwVer, fwVer, JSON.stringify(sensorsConfig)]);
-      } else {
-        await db.query(`
-          INSERT INTO device_registry (
-            device_id, device_name, serial_number, product_type, hardware_version, firmware_version, health_status, last_reading_timestamp, created_at, updated_at
-          ) VALUES (
-            $1, $1, $1, $2, $3, $4, 'ONLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-          )
-          ON CONFLICT (device_id) DO UPDATE SET
-            health_status = 'ONLINE',
-            hardware_version = COALESCE(NULLIF($3, '1.0'), device_registry.hardware_version),
-            firmware_version = COALESCE(NULLIF($4, '1.0.0'), device_registry.firmware_version),
-            last_reading_timestamp = CURRENT_TIMESTAMP,
-            updated_at = CURRENT_TIMESTAMP
-        `, [deviceId, productType, hwVer, fwVer]);
+      // 2. Throttle device_registry update during idle to once every 20 seconds per device
+      const now = Date.now();
+      const lastUpdate = this.lastRegistryUpdate.get(deviceId) || 0;
+      const shouldUpdateRegistry = (now - lastUpdate) > 20000 || isPairing || hasStatusEvent;
+
+      if (shouldUpdateRegistry) {
+        this.lastRegistryUpdate.set(deviceId, now);
+
+        const productType = deviceId.startsWith('TX') ? 'TRANSMITTER' : (deviceId.startsWith('RX') ? 'RECEIVER' : 'DEVICE');
+        const hwVer = payload.hardware_version || payload.hw_version || payload.deviceConfig?.hw_version || '1.0';
+        const fwVer = payload.firmware_version || payload.fw_version || payload.deviceConfig?.fw_version || '2.0.0';
+        const sensorsConfig = payload.sensors_config || payload.sensors || payload.deviceConfig?.sensors || null;
+
+        if (sensorsConfig && Array.isArray(sensorsConfig) && sensorsConfig.length > 0) {
+          await db.query(`
+            INSERT INTO device_registry (
+              device_id, device_name, serial_number, product_type, hardware_version, firmware_version, sensors_config, health_status, last_reading_timestamp, created_at, updated_at
+            ) VALUES (
+              $1, $1, $1, $2, $3, $4, $5::jsonb, 'ONLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (device_id) DO UPDATE SET
+              health_status = 'ONLINE',
+              hardware_version = COALESCE(NULLIF($3, '1.0'), device_registry.hardware_version),
+              firmware_version = COALESCE(NULLIF($4, '1.0.0'), device_registry.firmware_version),
+              sensors_config = $5::jsonb,
+              last_reading_timestamp = CURRENT_TIMESTAMP,
+              updated_at = CURRENT_TIMESTAMP
+          `, [deviceId, productType, hwVer, fwVer, JSON.stringify(sensorsConfig)]);
+        } else {
+          await db.query(`
+            INSERT INTO device_registry (
+              device_id, device_name, serial_number, product_type, hardware_version, firmware_version, health_status, last_reading_timestamp, created_at, updated_at
+            ) VALUES (
+              $1, $1, $1, $2, $3, $4, 'ONLINE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            )
+            ON CONFLICT (device_id) DO UPDATE SET
+              health_status = 'ONLINE',
+              hardware_version = COALESCE(NULLIF($3, '1.0'), device_registry.hardware_version),
+              firmware_version = COALESCE(NULLIF($4, '1.0.0'), device_registry.firmware_version),
+              last_reading_timestamp = CURRENT_TIMESTAMP,
+              updated_at = CURRENT_TIMESTAMP
+          `, [deviceId, productType, hwVer, fwVer]);
+        }
       }
 
       // =========================================================================
