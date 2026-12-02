@@ -91,6 +91,8 @@ class AwsIotBridge {
         clean: true,
         reconnectPeriod: 5000,
         connectTimeout: 10000,
+        // Generate a fresh AWS SigV4 signed URL on every reconnect so it never expires
+        transformWsUrl: () => this.getSignedWebSocketUrl() || signedUrl,
       });
 
       this.client.on('connect', () => {
