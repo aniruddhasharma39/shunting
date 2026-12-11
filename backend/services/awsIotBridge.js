@@ -152,12 +152,13 @@ class AwsIotBridge {
 
     // Extract common metrics
     const diagnostics = payloadObj.diagnostics || {};
+    const readings = payloadObj.readings || {};
     const battery = diagnostics.battery_pct ?? payloadObj.battery_pct ?? payloadObj.battery_level ?? payloadObj.battery ?? null;
     const signal = diagnostics.gsm_rssi ?? payloadObj.gsm_rssi ?? payloadObj.signal_rssi ?? payloadObj.signal ?? null;
     const lat = payloadObj.latitude ?? payloadObj.lat ?? null;
     const lng = payloadObj.longitude ?? payloadObj.lng ?? null;
-    const distanceCm = payloadObj.distance_cm ?? (payloadObj.distance ? Math.round(Number(payloadObj.distance) * 100) : null);
-    const speedKmh = payloadObj.speed_kmh ?? payloadObj.speed ?? null;
+    const distanceCm = readings.distance_cm ?? payloadObj.distance_cm ?? (payloadObj.distance ? Math.round(Number(payloadObj.distance) * 100) : null);
+    const speedKmh = readings.speed_kmh ?? payloadObj.speed_kmh ?? payloadObj.speed ?? null;
 
     // Display in Console with rich formatting
     console.log(`\n================== [ LIVE AWS IoT MQTT PACKET ] ==================`);
